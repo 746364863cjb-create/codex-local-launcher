@@ -1,0 +1,4 @@
+interface:
+  display_name: "安装 Codex 独立代理启动器"
+  short_description: "检查 Windows 或 macOS 环境并安装和验证独立启动器"
+  default_prompt: "使用 $install-codex-local-launcher 在本机安装独立启动器并验证连接。"

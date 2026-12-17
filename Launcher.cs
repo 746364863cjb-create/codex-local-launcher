@@ -1,0 +1,227 @@
+﻿using System;
+using System.Collections;
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+using Map = System.Collections.Generic.Dictionary<string, object>;
+
+[assembly: System.Reflection.AssemblyVersion("0.1.0.0")]
+[assembly: System.Reflection.AssemblyProduct("Codex Local Launcher")]
+
+internal static class Launcher
+{
+    const string Title = "Codex Local Launcher";
+    static readonly string Settings = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "CodexLocalLauncher", "folder.txt");
+    static readonly string SystemDir = Environment.SystemDirectory;
+    static string stage = "初始化";
+
+    static ProcessStartInfo Hidden(string exe, string args)
+    {
+        return new ProcessStartInfo(exe, args) {
+            UseShellExecute = false, CreateNoWindow = true,
+            WorkingDirectory = Path.GetDirectoryName(exe)
+        };
+    }
+
+    static string ReadOutput(ProcessStartInfo info)
+    {
+        info.RedirectStandardOutput = true;
+        using (var p = Process.Start(info)) {
+            string output = p.StandardOutput.ReadToEnd().Trim();
+            p.WaitForExit();
+            if (p.ExitCode != 0) throw new InvalidOperationException();
+            return output;
+        }
+    }
+
+    static string FindApp()
+    {
+        stage = "未找到官方 Windows 应用，请检查 OpenAI.Codex 安装包";
+        string shell = Path.Combine(SystemDir, @"WindowsPowerShell\v1.0\powershell.exe");
+        string folder = ReadOutput(Hidden(shell,
+            "-NoProfile -NonInteractive -Command \"(Get-AppxPackage -Name OpenAI.Codex).InstallLocation\""));
+        if (String.IsNullOrEmpty(folder)) throw new FileNotFoundException();
+        foreach (string name in new[] { "ChatGPT.exe", "Codex.exe" }) {
+            string exe = Path.Combine(folder, "app", name);
+            if (File.Exists(exe)) return exe;
+        }
+        throw new FileNotFoundException();
+    }
+
+    static bool Running(string exe)
+    {
+        foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe))) {
+            using (p) {
+                try {
+                    if (String.Equals(p.MainModule.FileName, exe, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                } catch (InvalidOperationException) { }
+                  catch (System.ComponentModel.Win32Exception) { }
+            }
+        }
+        return false;
+    }
+
+    static bool Valid(string root)
+    {
+        return !String.IsNullOrWhiteSpace(root) && Path.IsPathRooted(root)
+            && File.Exists(Path.Combine(root, "v2rayN.exe"))
+            && File.Exists(Path.Combine(root, @"bin\xray\xray.exe"))
+            && File.Exists(Path.Combine(root, @"binConfigs\config.json"));
+    }
+
+    static string SelectRoot(bool reset)
+    {
+        stage = "请检查 v2rayN 目录，确认已用 Xray 节点连接过一次";
+        if (!reset && File.Exists(Settings)) {
+            string saved = File.ReadAllText(Settings).Trim();
+            if (Valid(saved)) return saved;
+        }
+        using (var dialog = new OpenFileDialog()) {
+            dialog.Title = "从你信任的安装目录选择 v2rayN.exe";
+            dialog.Filter = "v2rayN|v2rayN.exe";
+            if (dialog.ShowDialog() != DialogResult.OK) return null;
+            string root = Path.GetDirectoryName(dialog.FileName);
+            if (!Valid(root)) throw new DirectoryNotFoundException();
+            Directory.CreateDirectory(Path.GetDirectoryName(Settings));
+            File.WriteAllText(Settings, root);
+            return root;
+        }
+    }
+
+    // Only pass the selected outbound. Never copy the user's TUN, listeners or logs.
+    internal static string Config(string source, int port)
+    {
+        var json = new JavaScriptSerializer();
+        var config = json.Deserialize<Map>(source);
+        foreach (Map node in (IEnumerable)config["outbounds"]) {
+            if (!node.ContainsKey("tag") || (string)node["tag"] != "proxy") continue;
+            string protocol = (string)node["protocol"];
+            if (Array.IndexOf(new[] { "vless", "vmess", "trojan", "shadowsocks" }, protocol) < 0)
+                break;
+            return json.Serialize(new {
+                log = new { loglevel = "none" },
+                inbounds = new[] { new { listen = "127.0.0.1", port, protocol = "http", settings = new {} } },
+                outbounds = new[] { node }
+            });
+        }
+        throw new NotSupportedException();
+    }
+
+    static int FreePort()
+    {
+        var socket = new TcpListener(IPAddress.Loopback, 0);
+        try {
+            socket.Start();
+            return ((IPEndPoint)socket.LocalEndpoint).Port;
+        } finally { socket.Stop(); }
+    }
+
+    static void StartCore(Process core, string root, int port)
+    {
+        stage = "无法读取 proxy 节点，请在 v2rayN 选择单个受支持的 Xray 节点";
+        string config = Config(File.ReadAllText(Path.Combine(root, @"binConfigs\config.json")), port);
+        stage = "独立 Xray 启动失败，请检查内核版本和节点配置";
+        var start = Hidden(Path.Combine(root, @"bin\xray\xray.exe"), "run -format json -c stdin:");
+        start.RedirectStandardInput = start.RedirectStandardOutput = start.RedirectStandardError = true;
+        core.StartInfo = start;
+        core.Start();
+        core.BeginOutputReadLine();
+        core.BeginErrorReadLine();
+        byte[] bytes = Encoding.UTF8.GetBytes(config);
+        core.StandardInput.BaseStream.Write(bytes, 0, bytes.Length);
+        core.StandardInput.Close();
+        for (int i = 0; i < 50 && !core.HasExited; i++) {
+            try {
+                using (var client = new TcpClient("127.0.0.1", port)) {
+                    if (!core.WaitForExit(150)) return;
+                }
+            } catch (SocketException) { Thread.Sleep(100); }
+        }
+        throw new InvalidOperationException();
+    }
+
+    static ProcessStartInfo WithProxy(ProcessStartInfo info, string url)
+    {
+        foreach (string key in new[] { "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "WSS_PROXY", "WS_PROXY" })
+            info.EnvironmentVariables[key] = url;
+        info.EnvironmentVariables["NO_PROXY"] = "localhost,127.0.0.1,::1";
+        return info;
+    }
+
+    static void Probe(string url, int port)
+    {
+        stage = "HTTPS 自检失败，请检查网络、节点及系统 curl.exe";
+        var probe = Hidden(Path.Combine(SystemDir, "curl.exe"),
+            "-q -s --max-time 15 -o NUL -w \"%{http_code} %{remote_ip}:%{remote_port}\" https://chatgpt.com/");
+        string result = ReadOutput(WithProxy(probe, url));
+        if (!result.EndsWith(" 127.0.0.1:" + port) || !(result.StartsWith("2") || result.StartsWith("3")))
+            throw new InvalidOperationException();
+    }
+
+    static void Launch(string exe, string url, Process core)
+    {
+        stage = "应用启动失败或独立 Xray 意外退出，请完全退出应用后重试";
+        var app = WithProxy(Hidden(exe, "--proxy-server=" + url), url);
+        app.CreateNoWindow = false;
+        app.WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        using (var p = Process.Start(app)) {
+            while (!p.WaitForExit(1000))
+                if (core.HasExited) throw new InvalidOperationException();
+            if (p.ExitCode != 0) throw new InvalidOperationException();
+        }
+        Thread.Sleep(1500);
+        while (Running(exe))
+            if (core.WaitForExit(1000)) throw new InvalidOperationException();
+    }
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        bool test = args.Length > 0 && args[0] == "--test";
+        bool quiet = test && args.Length == 2;
+        try {
+            Application.EnableVisualStyles();
+            bool owner;
+            using (var gate = new Mutex(true, @"Local\CodexLocalLauncher-" + (test ? "Test" : "App"), out owner)) {
+                if (!owner) {
+                    if (!quiet) MessageBox.Show("启动器已在运行，请检查托盘。", Title);
+                    return 2;
+                }
+                string exe = FindApp();
+                if (!test && Running(exe)) {
+                    MessageBox.Show("请先从托盘完全退出 ChatGPT / Codex，再打开启动器。", Title);
+                    return 2;
+                }
+                string root = quiet ? args[1] : SelectRoot(Array.IndexOf(args, "--setup") >= 0);
+                if (root == null) return 3;
+                if (!Valid(root)) return 4;
+                int port = FreePort();
+                string url = "http://127.0.0.1:" + port;
+                using (var core = new Process()) {
+                    try {
+                        StartCore(core, root, port);
+                        if (test) Probe(url, port);
+                        else Launch(exe, url, core);
+                    } finally {
+                        try {
+                            if (!core.HasExited) { core.Kill(); core.WaitForExit(3000); }
+                        } catch (InvalidOperationException) { }
+                    }
+                }
+                if (test && !quiet) MessageBox.Show("HTTPS 自检通过。独立测试进程已退出。", Title);
+                return 0;
+            }
+        } catch (Exception ex) {
+            if (!quiet) MessageBox.Show(stage + "\n" + ex.GetType().Name, Title);
+            return 1;
+        }
+    }
+}

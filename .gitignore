@@ -1,0 +1,14 @@
+bin/
+obj/
+*.exe
+*.ico
+*.pdb
+*.zip
+*.log
+*.json
+*.lnk
+folder.txt
+test.txt
+.vs/
+dist/
+Intro.md
