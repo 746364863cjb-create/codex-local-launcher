@@ -1,6 +1,14 @@
 # Codex Local Launcher
 
-**双击快捷方式，给官方 Codex 单独开代理。完全退出 Codex，代理也跟着关。** 复用你在 v2rayN 里选好的节点，无需每次手动打开 v2rayN，也不用改系统代理。
+**给官方 Codex 设置单独的代理，保留其他应用原有的网络设置。** 独立 Xray 模式随 Codex 启停。Mac 也可以复用 Shadowrocket 已经开放的本机代理端口，无需安装 v2rayN。
+
+| 你的环境 | 选择哪种方式 | 完全退出 Codex 后 |
+| --- | --- | --- |
+| Windows 或 Mac，已有 v2rayN | 读取上次选择的单个 Xray 节点 | 关闭启动器创建的 Xray |
+| Mac，Shadowrocket 已提供 HTTP 或 SOCKS5 端口 | [复用本机代理](#mac-手动安装)，不需要节点链接 | 保持小火箭原状 |
+| Mac，希望不开小火箭也能用 | 自备独立 Xray 和本机 Xray 配置 | 关闭启动器创建的 Xray |
+
+**复用端口不能把整机 VPN 变成仅 Codex 使用的代理。** 如果关闭小火箭后端口消失，又想让其他软件直连，请选独立 Xray 方式。所有模式都不会主动切换系统 VPN。
 
 ## 为什么做这个项目
 
@@ -10,7 +18,7 @@
 
 所以我把开关代理这两步交给了启动器。现在桌面上仍然可以只放一个叫「Codex」的快捷方式，把它指向这个启动器就行。
 
-## 双击之后发生了什么
+## 使用 v2rayN 时，双击之后发生了什么
 
 1. **读取已有节点。** 启动器从 v2rayN 上次生成的本地配置里取出一个 Xray 节点。无需把订阅链接交给安装 Skill，也无需让 v2rayN 常驻。
 2. **启动官方应用。** 启动器在本机随机端口启动独立的 Xray，把代理地址传给这次启动的 Codex。登录和对话仍在官方应用里完成，代理流量消耗自己的节点套餐。
@@ -21,21 +29,21 @@
 单独打开的浏览器、微信、游戏       → 原有网络设置（原来直连就继续直连）
 ```
 
-**临时想让浏览器也走代理？** 可以照常打开 v2rayN。启动器不会跟着切换已加载的节点，也不会在退出时关闭你手动打开的 v2rayN。系统代理可能影响其他应用，TUN 或 VPN 还可能改变独立 Xray 的网络路径。v0.2.0 不会自动绕过它们。
+**临时想让浏览器也走代理？** 可以照常打开 v2rayN。启动器不会跟着切换已加载的节点，也不会在退出时关闭你手动打开的 v2rayN。系统代理可能影响其他应用，TUN 或 VPN 还可能改变独立 Xray 的网络路径。v0.3.0 不会自动绕过它们。
 
 **Skill 负责安装，启动器负责日常联网。** 你可以让 Codex 检查本机环境、安装并自检，也可以手动安装。以后每次使用都从新快捷方式打开。直接点原版应用图标会跳过启动器。
 
-## 下载 v0.2.0
+## 下载 v0.3.0
 
-[**下载 Skill 安装包**](https://github.com/746364863cjb-create/codex-local-launcher/releases/download/v0.2.0/CodexLocalLauncher-v0.2.0-skill.zip) · [Windows x64](https://github.com/746364863cjb-create/codex-local-launcher/releases/download/v0.2.0/CodexLocalLauncher-v0.2.0-win-x64.zip) · [macOS 通用版](https://github.com/746364863cjb-create/codex-local-launcher/releases/download/v0.2.0/CodexLocalLauncher-v0.2.0-macOS-universal.zip) · [SHA-256 校验值](https://github.com/746364863cjb-create/codex-local-launcher/releases/download/v0.2.0/SHA256SUMS.txt)
+[**下载 Skill 安装包**](https://github.com/746364863cjb-create/codex-local-launcher/releases/download/v0.3.0/CodexLocalLauncher-v0.3.0-skill.zip) · [Windows x64](https://github.com/746364863cjb-create/codex-local-launcher/releases/download/v0.3.0/CodexLocalLauncher-v0.3.0-win-x64.zip) · [macOS 通用版](https://github.com/746364863cjb-create/codex-local-launcher/releases/download/v0.3.0/CodexLocalLauncher-v0.3.0-macOS-universal.zip) · [SHA-256 校验值](https://github.com/746364863cjb-create/codex-local-launcher/releases/download/v0.3.0/SHA256SUMS.txt)
 
 推荐下载完整的 **Skill 安装包**。GitHub 自动生成的 Source code 只含源码和安装说明模板，不含编译好的应用。Windows 程序未签名，macOS 版本尚未公证或通过实机验证。
 
 ## 让 Codex 帮你安装
 
-先在 v2rayN 中用 Xray 单节点成功连接一次，确保本机已有配置。然后下载并完整解压 **Skill** 包。把解压的文件夹拖进可以访问本机文件的 Codex 对话，或者直接给出本机绝对路径，然后发送下面这句话。
+使用 v2rayN 时先用 Xray 单节点成功连接一次。Mac 上使用小火箭时，先确认客户端提供的本机代理协议和端口。然后下载并完整解压 **Skill** 包。把解压的文件夹拖进可以访问本机文件的 Codex 对话，或者直接给出本机绝对路径，然后发送下面这句话。
 
-> 请读取此文件夹中的 SKILL.md，检查本机环境，按我的系统安装 Codex Local Launcher，并用已有的 v2rayN 节点做一次 HTTPS 自检。保留当前会话和系统代理设置。
+> 请读取此文件夹中的 SKILL.md，检查本机环境，按我的系统安装 Codex Local Launcher，按我现有的代理方式做 HTTPS 自检。若使用 Shadowrocket，请先核对本机端口和协议，不要开关 VPN。保留当前会话和系统代理设置。
 
 不必永久注册 Skill。首次安装时若 Codex 本身无法连接，可暂用原有网络方式，或用单独的平台包手动安装。不要把个人订阅链接或配置发给别人。建议仅在信任来源并审阅内容后安装。包内校验值不能证明发布者身份。
 
@@ -63,21 +71,46 @@
 
 ## Mac 手动安装
 
-1. 解压 macOS 包，将 Codex Local Launcher.app 拖到个人应用程序目录 ~/Applications。程序同时包含 Apple Silicon 和 Intel 架构。需使用兼容本机的官方应用及 Xray。尚未经过 Apple 开发者签名和公证，系统可能阻止打开。保留系统安全设置。
-2. 确认 /Applications 或 ~/Applications 下有含 Contents/Resources/codex 的 Codex.app 或 ChatGPT.app，以及 v2rayN.app/Contents/MacOS/bin/xray/xray。启动器读取 ~/Library/Application Support/v2rayN/binConfigs/config.json。自定义目录暂不支持。
-3. 按 Command + Q 退出原应用，双击新启动器。它为官方应用设置代理参数和环境变量，正常退出主进程会清理独立 Xray。启动器不更改系统代理。若希望其他应用直连，请确认原有代理、TUN 或 VPN 已关闭。
-4. 可选检查，在终端运行下方命令。第一行离线检查，第二行经独立节点向 https://chatgpt.com/ 发送一次无登录请求。
+macOS 版仍在测试，包含 Apple Silicon 和 Intel 架构，未经 Apple 公证，系统可能拦截。请保留安全设置。解压后把 Codex Local Launcher.app 拖到 `~/Applications`。官方 Codex.app 或 ChatGPT.app 应位于 `/Applications` 或 `~/Applications`，并包含 `Contents/Resources/codex`。
+
+在终端设置以下变量，然后从三种方式中选择一种。选择会保存在 `~/Library/Application Support/CodexLocalLauncher/mode`，下次双击生效。
 
 ~~~sh
-"$HOME/Applications/Codex Local Launcher.app/Contents/MacOS/launcher" --check
-"$HOME/Applications/Codex Local Launcher.app/Contents/MacOS/launcher" --test
+L="$HOME/Applications/Codex Local Launcher.app/Contents/MacOS/launcher"
 ~~~
 
-卸载时退出应用后移除该启动器即可。Mac 版已交叉编译并完成离线逻辑和文件结构测试，尚未在 Mac 实机运行。HTTPS 自检不验证账号登录、WebSocket 或完整对话。
+### A · 复用 Shadowrocket 的本机端口
+
+确认客户端已向本机提供无认证的 HTTP CONNECT 或 SOCKS5 代理。**1082 只是示例，务必换成本机实际端口。** 这里填的是本机代理类型，与远端节点使用的协议无关。混合端口优先选 HTTP。两条命令只运行一条。
+
+~~~sh
+"$L" --configure http 1082
+# 仅提供 SOCKS5 时改用下面的命令（实验性）
+# "$L" --configure socks5 1082
+~~~
+
+每次启动会先通过指定的 `127.0.0.1` 端口向 https://chatgpt.com/ 发起无登录 HTTPS HEAD 请求。代理不可用时停止启动，不回退直连。网站在 TLS 验证成功后返回 4xx 仍允许尝试打开应用。SOCKS5 支持取决于官方应用及其子进程，请实测对话。启动器不会读取小火箭订阅或控制其 VPN。
+
+### B · 直接用独立 Xray
+
+需要自行准备可信的 `/opt/homebrew/bin/xray` 或 `/usr/local/bin/xray`。先运行 `"$L" --configure standalone`，再将自己的 Xray JSON 配置放到 `~/Library/Application Support/CodexLocalLauncher/xray.json`，权限设为 600。需包含 `outbounds` 数组和标签为 `proxy` 的受支持出站。不要把这个文件发给别人。此模式不从小火箭提取节点，也不要求小火箭运行。
+
+### C · v2rayN（默认）
+
+确认应用目录内有 `v2rayN.app/Contents/MacOS/bin/xray/xray`，配置位于 `~/Library/Application Support/v2rayN/binConfigs/config.json`。如需切回默认方式，运行 `"$L" --configure v2rayn`。
+
+### 验证与启动
+
+~~~sh
+"$L" --check
+"$L" --test
+~~~
+
+第一条检查官方应用以及本机监听端口或配置结构。第二条验证 HTTPS 请求是否经过预期端口并返回 2xx 或 3xx。两项都不能代替实际对话验证。按 Command + Q 完全退出原应用，再双击启动器测试。卸载时移除启动器和模式文件，保留个人配置。
 
 ## 代理范围和隐私
 
-- 只读取生成配置中标签为 `proxy` 的单个出站，协议名允许 vless、vmess、trojan、shadowsocks。具体可用性取决于本地内核和节点。自定义 DNS、分流、其他出站和 TUN 配置不会一并加载。
+- 使用 Xray 时只读取配置中标签为 `proxy` 的单个出站，协议名允许 vless、vmess、trojan、shadowsocks。具体可用性取决于本地内核和节点。自定义 DNS、分流、其他出站和 TUN 配置不会一并加载。
 - 节点参数通过标准输入交给本机 Xray。Windows 版只记住 v2rayN 目录，启动器不写出节点副本，不收集遥测。分享时请勿附带真实配置、订阅链接或个人日志。
 - 通过应用启动参数和子进程环境变量指定 HTTP 代理。Codex 启动的终端、Git 等也可能继承设置。应用可忽略代理，其他本机进程也可主动连接该无认证回环端口。没有防火墙级的进程隔离或断网保护。
 - 正常退出官方应用后，启动器会停止自己创建的 Xray。强制结束启动器可能留下进程。不要误关其他应用的 Xray。

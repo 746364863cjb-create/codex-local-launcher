@@ -7,9 +7,9 @@ from pathlib import Path
 root = Path(__file__).resolve().parent
 os.chdir(root)
 name = "install-codex-local-launcher"
-base = "CodexLocalLauncher-v0.2.0-"
-out = root / "dist"
-out.mkdir(exist_ok=True)
+base = "CodexLocalLauncher-v0.3.0-"
+out = root / "dist" / "v0.3.0"
+out.mkdir(parents=True,exist_ok=True)
 app = "Codex Local Launcher.app/Contents/"
 exe = "windows/CodexLocalLauncher.exe"
 def digest(b):
@@ -49,8 +49,8 @@ def archive(kind,files,prefix=""):
 with tempfile.TemporaryDirectory() as temp:
     fat=universal(Path(sys.argv[1]).resolve() if len(sys.argv)>1 else Path(temp))
 info=plistlib.dumps(dict(CFBundleExecutable="launcher",CFBundleIdentifier="community.codex-local-launcher",
-    CFBundleName="Codex Local Launcher",CFBundlePackageType="APPL",CFBundleVersion="2",
-    CFBundleShortVersionString="0.2.0",LSUIElement=True,NSHighResolutionCapable=True))
+    CFBundleName="Codex Local Launcher",CFBundlePackageType="APPL",CFBundleVersion="3",
+    CFBundleShortVersionString="0.3.0",LSUIElement=True,NSHighResolutionCapable=True))
 mac={app+"Info.plist":info,app+"MacOS/launcher":fat}
 windows=Path("bin/CodexLocalLauncher.exe").read_bytes()
 common=read(["README.md","LICENSE"])
@@ -64,7 +64,7 @@ skill.update({"assets/"+k:v for k,v in assets.items()})
 skill["assets/LICENSE"]=common["LICENSE"]
 skill["assets/GO-LICENSE"]=license_go
 src=read(["Launcher.cs","Tests.cs","build.cmd","test.cmd",".gitignore","package.py",
-          "macos/main.go","macos/main_test.go","macos/go.mod","macos/GO-LICENSE"])
+          "macos/main.go","macos/main_test.go","macos/modes.go","macos/modes_test.go","macos/go.mod","macos/GO-LICENSE"])
 sums=[archive("skill",skill,name+"/"),archive("macOS-universal",{**common,**mac,"GO-LICENSE":license_go}),
       archive("win-x64",{**common,"CodexLocalLauncher.exe":windows}),
       archive("source",{**common,**meta,**src},"codex-local-launcher/")]

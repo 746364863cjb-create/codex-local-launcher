@@ -50,9 +50,6 @@ func locate() (paths, error) {
 	if p.app == "" {
 		return p, errors.New("未找到带 Codex 组件的 Codex.app 或 ChatGPT.app")
 	}
-	if p.core == "" {
-		return p, errors.New("未找到 v2rayN.app 内置 Xray，请检查应用目录和内核")
-	}
 	return p, nil
 }
 func config(raw []byte, port int) ([]byte, error) {
@@ -89,16 +86,21 @@ func proxy(c *exec.Cmd, url string) {
 	}
 }
 func run(mode string) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return errors.New("无法定位用户目录")
+	}
+	dir := filepath.Join(home, "Library/Application Support/CodexLocalLauncher")
+	settings := filepath.Join(dir, "mode")
+	if mode == "--configure" {
+		return saveMode(settings, os.Args[2:])
+	}
+	src, err := readMode(settings)
+	if err != nil {
+		return err
+	}
 	p, e := locate()
 	if e != nil {
-		return e
-	}
-	raw, e := os.ReadFile(p.config)
-	if e != nil {
-		return errors.New("无法读取 v2rayN 的 binConfigs/config.json")
-	}
-	if mode == "--check" {
-		_, e = config(raw, 12345)
 		return e
 	}
 	if mode == "" {
@@ -107,6 +109,48 @@ func run(mode string) error {
 				return errors.New("请先用 Command + Q 完全退出 Codex 和 ChatGPT")
 			}
 		}
+	}
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(sig)
+	if src.addr != "" {
+		if mode == "--check" {
+			return checkLocal(src.addr)
+		}
+		url := src.kind + "://" + src.addr
+		if err := probe(url, src.addr, mode == "--test"); err != nil {
+			return err
+		}
+		if mode == "--test" {
+			return nil
+		}
+		return launch(p.app, url, nil, sig)
+	}
+	if src.kind == "standalone" {
+		p.config = filepath.Join(dir, "xray.json")
+		p.core = ""
+		for _, x := range []string{"/opt/homebrew/bin/xray", "/usr/local/bin/xray"} {
+			if executable(x) {
+				p.core = x
+				break
+			}
+		}
+		if p.core == "" {
+			return errors.New("独立模式需要已安装的 Xray，请检查 Homebrew 路径")
+		}
+		if st, err := os.Lstat(p.config); err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 {
+			return errors.New("请在启动器配置目录提供仅本人可读写的 xray.json（权限 600）")
+		}
+	} else if p.core == "" {
+		return errors.New("未找到 v2rayN 内置 Xray。若使用 Shadowrocket，请按 README 设置本机代理端口")
+	}
+	raw, e := os.ReadFile(p.config)
+	if e != nil {
+		return errors.New("无法读取当前模式的 Xray 配置")
+	}
+	if mode == "--check" {
+		_, e = config(raw, 12345)
+		return e
 	}
 	l, e := net.Listen("tcp4", "127.0.0.1:0")
 	if e != nil {
@@ -119,9 +163,6 @@ func run(mode string) error {
 	if e != nil {
 		return e
 	}
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	defer signal.Stop(sig)
 	core := exec.Command(p.core, "run", "-format", "json", "-c", "stdin:")
 	core.Dir = filepath.Dir(p.core)
 	core.Stdin = bytes.NewReader(payload)
@@ -157,15 +198,12 @@ func run(mode string) error {
 	}
 	url := "http://" + addr
 	if mode == "--test" {
-		c := exec.Command("/usr/bin/curl", "-q", "-s", "--max-time", "15", "-o", "/dev/null", "-w", "%{http_code} %{remote_ip}:%{remote_port}", "https://chatgpt.com/")
-		proxy(c, url)
-		out, err := c.Output()
-		if err != nil || len(out) < 4 || (out[0] != '2' && out[0] != '3') || string(out[3:]) != " "+addr {
-			return errors.New("本机代理 HTTPS 测试未通过")
-		}
-		return nil
+		return probe(url, addr, true)
 	}
-	app := exec.Command(p.app, "--proxy-server="+url)
+	return launch(p.app, url, done, sig)
+}
+func launch(exe, url string, done <-chan struct{}, sig <-chan os.Signal) error {
+	app := exec.Command(exe, "--proxy-server="+url)
 	proxy(app, url)
 	if app.Start() != nil {
 		return errors.New("无法启动官方应用")
@@ -174,7 +212,7 @@ func run(mode string) error {
 	go func() { exit <- app.Wait() }()
 	select {
 	case <-done:
-		return failure
+		return errors.New("独立 Xray 提前退出")
 	case <-sig:
 		return nil
 	case err := <-exit:
@@ -188,7 +226,7 @@ func main() {
 	mode := ""
 	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-psn_") {
 		mode = os.Args[1]
-		if mode != "--check" && mode != "--test" {
+		if mode != "--check" && mode != "--test" && mode != "--configure" {
 			os.Exit(2)
 		}
 	}

@@ -1,6 +1,6 @@
 ---
 name: install-codex-local-launcher
-description: 用户明确要求在 Windows x64 或 macOS 安装、检查或卸载 Codex Local Launcher 独立代理启动器时使用。只使用本机已有的 v2rayN 和 Xray。不用于更改全局代理、代购订阅或一般联网排错。
+description: 用户明确要求在 Windows x64 或 macOS 安装、检查或卸载 Codex Local Launcher 独立代理启动器时使用。支持 v2rayN，Mac 也可复用 Shadowrocket 等客户端的本机 HTTP 或 SOCKS5 代理，或使用独立 Xray。不用于更改全局代理、代购订阅或一般联网排错。
 ---
 
 以本文件所在目录为根，使用 assets 里的本地程序。未收到安装请求时仅检查。若用户只要求安装 Skill 本身，勿启动或安装应用。无需把 Skill 永久注册到 Codex。
@@ -19,12 +19,18 @@ description: 用户明确要求在 Windows x64 或 macOS 安装、检查或卸�
 
 ## macOS
 
-- 检查 /Applications 或 ~/Applications 下的 Codex.app 或 ChatGPT.app（含 Contents/Resources/codex）和 v2rayN.app/Contents/MacOS/bin/xray/xray，以及 ~/Library/Application Support/v2rayN/binConfigs/config.json。缺失时指出具体依赖。
-- 用 ditto 将 "assets/macos/Codex Local Launcher.app" 复制到 "~/Applications/Codex Local Launcher.app"（用 $HOME 展开）。保留系统安全属性。确认 Contents/MacOS/launcher 可执行，复核程序与 Info.plist 哈希。已安装则对这两个文件逐个比对，勿合并覆盖旧包。
-- 从终端以引号包裹的完整路径运行包内 Contents/MacOS/launcher --check，检查路径和单节点配置。仅在需要验证连接时运行 --test，联网行为与 Windows 相同。退出码 0 为通过。未经 Apple 公证，系统可能拦截。勿移除隔离标记、关闭 Gatekeeper 或擅自重新签名。
+确认 /Applications 或 ~/Applications 中有 Codex.app 或 ChatGPT.app，包含 Contents/Resources/codex 和 Info.plist 指定的主程序。按用户需求选择以下一种方式。不要因为没有 v2rayN 就判定 Mac 无法安装。
+
+- **Shadowrocket / 已有本地端口**。只复用已经提供的无认证本地 HTTP CONNECT 或 SOCKS5 服务。此模式无需 v2rayN，不能自动开关小火箭。先确认用户希望复用已有连接，说明已开的 VPN 可能影响全机。根据用户明确提供的本机端口或客户端可见设置，核对监听进程，例如对已知端口运行 `lsof -nP -iTCP:1082 -sTCP:LISTEN`。1082 只是例子。不要扫描端口，不能仅凭端口号猜测服务或协议。无法确认时只询问客户端的本地代理类型、端口。若为混合端口优先 HTTP。SOCKS5 为实验支持。节点协议与本机监听协议不同，复用端口时无需知道远端节点类型。
+- **独立 Xray**。若要求不启动 Shadowrocket、随 Codex 自动启停且不改变全机路由，检查 /opt/homebrew/bin/xray 或 /usr/local/bin/xray，以及 ~/Library/Application Support/CodexLocalLauncher/xray.json（仅本人可读写的普通文件，含 Xray outbounds 数组和 tag 为 proxy 的单个受支持出站）。只检查路径、权限并用 --check 验证。缺少依赖时说明缺项，不读取 Shadowrocket 私有数据，不索取链接或代填凭据，不自动安装内核。不可自动切换成 VPN。
+- **v2rayN**。原有默认方式。检查 v2rayN.app/Contents/MacOS/bin/xray/xray 和 ~/Library/Application Support/v2rayN/binConfigs/config.json。多种方式都可用但用户未指定时先确认偏好。
+
+用 ditto 将 "assets/macos/Codex Local Launcher.app" 复制到 "$HOME/Applications/Codex Local Launcher.app"。保留系统安全属性。确认 Contents/MacOS/launcher 可执行，复核程序与 Info.plist 哈希。已有版本先比对，更新获准后把旧应用完整备份到无冲突的位置，勿合并覆盖。未公证导致拦截时停止，勿移除隔离标记、关闭 Gatekeeper 或擅自签名。
+
+以引号包裹完整的 Contents/MacOS/launcher 路径。按选定方式执行一次 `--configure http PORT`、`--configure socks5 PORT`、`--configure standalone` 或 `--configure v2rayn`。PORT 替换为已核实的数字。配置保存在 ~/Library/Application Support/CodexLocalLauncher/mode。若已有不同设置，先确认允许切换。用 `--check` 验证配置或端口监听，仅在要求连接验证时用 `--test` 经代理访问 https://chatgpt.com/。两项分别报告，退出码 0 为通过。自检失败保留错误，不自动改用其他服务。不要操作系统 VPN 或调用 Shadowrocket 连接和断开指令。
 
 ## 交付与卸载
 
-告诉用户安装位置、检查结果和未验证项。不要用自检结果替代真实应用联网验证。提醒当前应用完全退出后从新入口启动。正常关闭主应用才会释放独立 Xray。其他进程可主动使用回环端口，子进程可继承代理变量。已有 VPN 和 TUN 仍可能影响其他程序。
+告诉用户安装位置、检查结果和未验证项。不要用自检结果替代真实应用联网验证。提醒当前应用完全退出后从新入口启动。正常退出只释放启动器创建的 Xray。复用已有端口时需要客户端持续提供服务，启动前会发一次无登录 HTTPS 请求。其他进程可主动使用回环端口，子进程可继承代理变量。已有 VPN 和 TUN 仍可能影响其他程序。
 
-仅在明确要求卸载时处理。核对安装位置、程序哈希和快捷方式目标，移除本工具安装的文件及已确认属于它的路径偏好，保留其他内容、官方应用、v2rayN、节点和订阅。
+仅在明确要求卸载时处理。核对安装位置、程序哈希和快捷方式目标，移除本工具安装的文件及已确认属于它的路径偏好，保留用户的 xray.json、其他内容、官方应用、v2rayN、节点和订阅。
