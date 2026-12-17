@@ -8,23 +8,28 @@ description: 用户明确要求在 Windows x64 或 macOS 安装、检查或卸�
 ## 安装前
 
 1. 确认用户使用本地桌面环境，识别 OS 和架构。若在 WSL、SSH 或云沙箱，先确定能访问用户的真实桌面。仅支持 Windows x64 和 macOS arm64/x86_64。
-2. 检查 assets/SHA256SUMS.txt 中当前平台文件的 SHA-256（Windows 用 Get-FileHash，Mac 用 shasum -a 256）。不匹配或缺失就停止。包内校验只检查一致性，若来源不可信，先说明风险。遇系统安全拦截时保留保护设置，报告原因。
-3. 只检查本地文件是否存在，不输出配置、订阅、账号或节点。安装范围限当前用户。不要关闭当前会话、修改系统代理/TUN、下载内核或替换原快捷方式。对已有同名目标，哈希一致则复用，有差异先征得更新同意。拒绝向符号链接或目录联接指向的未知位置写入。
+2. 首先确认下载来源。只使用 746364863cjb-create/codex-local-launcher 仓库 v0.3.2 的完整 Skill 压缩包。获取 https://api.github.com/repos/746364863cjb-create/codex-local-launcher/releases/tags/v0.3.2 中 CodexLocalLauncher-v0.3.2-skill.zip 的 digest，与本地原始 ZIP 的 SHA-256 比对。缺少原包时从该固定官方仓库下载到新的临时目录并校验。只从已校验的原包新解压的目录中安装，拒绝越界路径、链接和重复文件。若不能联网核对，停止自动安装并说明原因。不要把本机文件上传到任何校验服务。
+3. 检查 assets/SHA256SUMS.txt 中当前平台文件的 SHA-256（Windows 用 Get-FileHash，Mac 用 shasum -a 256）。不匹配或缺失就停止。包内校验只检查一致性，若来源不可信，先说明风险。遇系统安全拦截时保留保护设置，报告原因。
+4. 只检查本地文件是否存在，不输出配置、订阅、账号或节点。安装范围限当前用户。不要关闭当前会话、修改系统代理/TUN、下载内核或替换原快捷方式。对已有同名目标，哈希一致则复用，有差异先征得更新同意。拒绝向符号链接或目录联接指向的未知位置写入。
 
 ## Windows x64
+
+提醒用户本版使用 Xray 进程路由（测试过的版本为 26.6.1）。核对内核来自可信的 v2rayN 目录，不从 PATH 搜索替代程序。自检仅放行启动器自身，不能证明 ChatGPT、Dot 或继承代理变量的其他工具能正常访问。不要为了修复连接而自动放宽进程规则。
 
 - 用 Get-AppxPackage -Name OpenAI.Codex 确认 app 目录下有 ChatGPT.exe 或 Codex.exe。通过已有进程、开始菜单快捷方式、用户提供的路径定位可信的 v2rayN.exe。其同目录应有 bin/xray/xray.exe 和 binConfigs/config.json。未找到或存在多个候选时请用户指定安装目录，无需发配置文件。
 - 将 assets/windows/CodexLocalLauncher.exe 复制到 %LOCALAPPDATA%/Programs/CodexLocalLauncher/。复核哈希。用 Start-Process -Wait -PassThru 运行目标程序，参数为 --test 和加双引号的 v2rayN 目录。仅在用户要求测试或安装并验证时执行联网测试。此操作会经临时 Xray 向 https://chatgpt.com/ 发送无登录请求。退出码 0 为通过，1 为自检失败，2 为实例冲突，4 为目录无效。
 - 将已确认的 v2rayN 目录绝对路径以 UTF-8 纯文本保存到 %LOCALAPPDATA%/CodexLocalLauncher/folder.txt，若原值不同先询问。用 WScript.Shell 在用户真实 Desktop 目录创建 Codex Local Launcher.lnk，目标为安装后的 EXE，不带参数。复读确认。不要覆盖其他快捷方式。
 
-### Windows 可选 TUN 兼容模式（v0.3.1）
+### Windows 可选 TUN 兼容模式（v0.3.2）
 
 - 仅在用户明确选择兼容模式时启用。若用户说明开启 v2rayN TUN 后 Dot 断连，可说明此模式让独立 Xray 提前绑定物理网卡，可能绕开已有 VPN 路由。需要使用 VPN 路由时保持普通模式。不要替用户切换 TUN。
-- 有升级授权时先核对现有启动器路径和哈希。若正在使用或需要保留旧版，可将新程序放到上述安装目录的 v0.3.1 子目录，不关闭当前会话。复核哈希。已有快捷方式指向旧版时说明区别。
+- 有升级授权时先核对现有启动器路径和哈希。若正在使用或需要保留旧版，可将新程序放到上述安装目录的 v0.3.2 子目录，不关闭当前会话。复核哈希。已有快捷方式指向旧版时说明区别。
 - 保留普通入口。兼容模式另建 Codex Local Launcher (TUN).lnk，TargetPath 为新版 EXE，Arguments 为 `--tun-compatible`。复读验证，遇同名不同目标先确认。若要求联网自检，参数用 `--test "v2rayN 所在目录" --tun-compatible`，记录测试时 TUN 是否启用。不要将普通模式结果当作兼容模式结果。
 - 若无有效物理 IPv4 默认网关或节点已有不同网卡绑定，报告无法启用，不自行修改路由或节点。提示完全退出官方应用后从兼容入口重新打开，再验证 Dot。更换物理网络后需要重启。
 
 ## macOS
+
+说明独立 Xray 仅允许目标 TCP 443，不提供进程级限制。复用外部端口不改变原有客户端设置。
 
 确认 /Applications 或 ~/Applications 中有 Codex.app 或 ChatGPT.app，包含 Contents/Resources/codex 和 Info.plist 指定的主程序。按用户需求选择以下一种方式。不要因为没有 v2rayN 就判定 Mac 无法安装。
 

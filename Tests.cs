@@ -11,11 +11,11 @@ class Tests
         foreach (var protocol in new[] { "vless", "vmess", "trojan", "shadowsocks" }) {
             var result = Launcher.Config(input.Replace("vless", protocol), 34567);
             dynamic data = new JavaScriptSerializer().DeserializeObject(result);
-            if (data["inbounds"].Length != 1 || data["outbounds"].Length != 1 ||
+            if (data["inbounds"].Length != 1 || data["outbounds"].Length != 2 ||
                 data["inbounds"][0]["listen"] != "127.0.0.1" ||
                 data["inbounds"][0]["port"] != 34567 ||
                 data["inbounds"][0]["protocol"] != "http" ||
-                data["outbounds"][0]["protocol"] != protocol)
+                data["outbounds"][1]["protocol"] != protocol)
                 throw new Exception("Unexpected config");
         }
         foreach (string invalid in new[] { input.Replace("proxy", "other"), input.Replace("vless", "freedom") }) {
@@ -33,17 +33,28 @@ class Tests
         if (!stopped) throw new Exception("No valid device");
         var json = new JavaScriptSerializer();
         dynamic bound = json.DeserializeObject(Launcher.Config(input, 3128, "以太网"));
-        if (bound["outbounds"][0]["streamSettings"]["sockopt"]["interface"] != "以太网")
+        if (bound["outbounds"][1]["streamSettings"]["sockopt"]["interface"] != "以太网")
             throw new Exception("Unicode adapter");
         string nested = input.Replace("\"settings\":{}", "\"streamSettings\":{\"sockopt\":{\"tcpFastOpen\":true}}");
         dynamic parsed = json.DeserializeObject(Launcher.Config(nested, 3128, "Wi-Fi"));
-        dynamic opts = parsed["outbounds"][0]["streamSettings"]["sockopt"];
+        dynamic opts = parsed["outbounds"][1]["streamSettings"]["sockopt"];
         if (!opts["tcpFastOpen"] || opts["interface"] != "Wi-Fi") throw new Exception("Socket settings");
         if (Launcher.Config(nested, 3128).Contains("\"interface\"")) throw new Exception("Opt-in required");
         stopped = false;
         try { Launcher.Config(Launcher.Config(input, 3128, "Wi-Fi"), 3128, "Ethernet"); }
         catch (InvalidOperationException) { stopped = true; }
         if (!stopped) throw new Exception("Binding conflict");
+        string[] normal = Launcher.AllowedClients(@"C:\Apps\ChatGPT.exe", false);
+        string[] probe = Launcher.AllowedClients("", true);
+        if (probe.Length != 1 || !probe[0].EndsWith("/Tests.exe") ||
+            Array.IndexOf(normal, probe[0]) >= 0 || normal[0] != "C:/Apps/ChatGPT.exe")
+            throw new Exception("Client separation");
+        dynamic access = json.DeserializeObject(Launcher.Config(input, 12345, null, normal));
+        dynamic rules = access["routing"]["rules"];
+        if (rules.Length != 2 || rules[0]["process"][0] != normal[0] ||
+            rules[0]["outboundTag"] != "proxy" || rules[1]["network"] != "tcp,udp" ||
+            rules[1]["outboundTag"] != "deny" || access["outbounds"][0]["protocol"] != "blackhole")
+            throw new Exception("Missing process restrictions");
         Console.WriteLine("Offline configuration and TUN compatibility tests passed.");
     }
 }

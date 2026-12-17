@@ -10,7 +10,7 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Map = System.Collections.Generic.Dictionary<string, object>;
 
-[assembly: System.Reflection.AssemblyVersion("0.3.1.0")]
+[assembly: System.Reflection.AssemblyVersion("0.3.2.0")]
 [assembly: System.Reflection.AssemblyProduct("Codex Local Launcher")]
 
 internal static class Launcher
@@ -144,8 +144,26 @@ internal static class Launcher
         return (Map)parent[key];
     }
 
+    internal static string[] AllowedClients(string exe, bool test)
+    {
+        if (test) return new[] { Application.ExecutablePath.Replace('\\', '/') };
+        string app = Path.GetDirectoryName(exe);
+        string runtime = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                                      "OpenAI", "Codex", "bin");
+        var paths = new System.Collections.Generic.List<string> {
+            exe.Replace('\\', '/'), Path.Combine(app, "resources", "codex.exe").Replace('\\', '/')
+        };
+        if (Directory.Exists(runtime)) {
+            foreach (string dir in Directory.GetDirectories(runtime)) {
+                string file = Path.Combine(dir, "codex.exe");
+                if (File.Exists(file)) paths.Add(file.Replace('\\', '/'));
+            }
+        }
+        return paths.ToArray();
+    }
+
     // Only pass the selected outbound. Never copy the user's TUN, listeners or logs.
-    internal static string Config(string source, int port, string adapter = null)
+    internal static string Config(string source, int port, string adapter = null, string[] clients = null)
     {
         var json = new JavaScriptSerializer();
         var config = json.Deserialize<Map>(source);
@@ -165,7 +183,11 @@ internal static class Launcher
             return json.Serialize(new {
                 log = new { loglevel = "none" },
                 inbounds = new[] { new { listen = "127.0.0.1", port, protocol = "http", settings = new {} } },
-                outbounds = new[] { node }
+                outbounds = new object[] { new { protocol = "blackhole", tag = "deny" }, node },
+                routing = new { rules = new object[] {
+                    new { type = "field", process = clients ?? new string[0], outboundTag = "proxy" },
+                    new { type = "field", network = "tcp,udp", outboundTag = "deny" }
+                } }
             });
         }
         throw new NotSupportedException();
@@ -180,11 +202,11 @@ internal static class Launcher
         } finally { socket.Stop(); }
     }
 
-    static void StartCore(Process core, string root, int port, string adapter)
+    static void StartCore(Process core, string root, int port, string adapter, string[] clients)
     {
         stage = "无法读取 proxy 节点，请在 v2rayN 选择单个受支持的 Xray 节点";
-        string config = Config(File.ReadAllText(Path.Combine(root, @"binConfigs\config.json")), port, adapter);
-        stage = "独立 Xray 启动失败，请检查内核版本和节点配置";
+        string config = Config(File.ReadAllText(Path.Combine(root, @"binConfigs\config.json")), port, adapter, clients);
+        stage = "独立 Xray 启动失败，请确认内核支持 process 进程路由，并检查节点配置";
         var start = Hidden(Path.Combine(root, @"bin\xray\xray.exe"), "run -format json -c stdin:");
         start.RedirectStandardInput = start.RedirectStandardOutput = start.RedirectStandardError = true;
         core.StartInfo = start;
@@ -212,14 +234,20 @@ internal static class Launcher
         return info;
     }
 
-    static void Probe(string url, int port)
+    static void Probe(string url)
     {
-        stage = "HTTPS 自检失败，请检查网络、节点及系统 curl.exe";
-        var probe = Hidden(Path.Combine(SystemDir, "curl.exe"),
-            "-q -s --head --http1.1 --max-time 15 -o NUL -w \"%{http_code} %{remote_ip}:%{remote_port}\" https://chatgpt.com/");
-        string result = ReadOutput(WithProxy(probe, url));
-        if (!result.EndsWith(" 127.0.0.1:" + port) || !(result.StartsWith("2") || result.StartsWith("3")))
-            throw new InvalidOperationException();
+        stage = "HTTPS 自检失败，请检查节点和 Xray 进程路由支持";
+        ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+        var req = (HttpWebRequest)WebRequest.Create("https://chatgpt.com/");
+        req.Proxy = new WebProxy(url, false);
+        req.Method = "HEAD";
+        req.Timeout = 15000;
+        req.AllowAutoRedirect = false;
+        req.KeepAlive = false;
+        using (var response = (HttpWebResponse)req.GetResponse()) {
+            int code = (int)response.StatusCode;
+            if (code < 200 || code >= 400) throw new InvalidOperationException();
+        }
     }
 
     static void Launch(string exe, string url, Process core)
@@ -266,8 +294,8 @@ internal static class Launcher
                 string url = "http://127.0.0.1:" + port;
                 using (var core = new Process()) {
                     try {
-                        StartCore(core, root, port, adapter);
-                        if (test) Probe(url, port);
+                        StartCore(core, root, port, adapter, AllowedClients(exe, test));
+                        if (test) Probe(url);
                         else Launch(exe, url, core);
                     } finally {
                         try {

@@ -10,6 +10,12 @@
 
 **复用端口不能把整机 VPN 变成仅 Codex 使用的代理。** 如果关闭小火箭后端口消失，又想让其他软件直连，请选独立 Xray 方式。所有模式都不会主动切换系统 VPN。
 
+## v0.3.2 安全更新
+
+- **Windows** 使用支持进程路由的 Xray（本机测试版本 26.6.1），按官方应用及 Codex 运行时的可执行文件路径放行。自检仅放行启动器自身。旧内核或路径不匹配可能导致连接失败。单独启动的 Git、终端或插件即使继承代理变量也可能无法联网。
+- **Mac** 独立 Xray 只放行目标为 TCP 443 的请求。不能按进程隔离，其他本机程序仍可能使用该端口。复用 Shadowrocket 时访问策略由原客户端决定。
+- 首次安装和更新前请阅读 [安全说明](SECURITY.md)，核对下载来源与 SHA-256。保留系统安全检查。需要使用其他端口或客户端的用户请先确认兼容性。
+
 ## 为什么做这个项目
 
 在我的网络环境里，直接打开官方 Codex 经常连不上。每次想写点代码，我都得先打开 v2rayN，开启系统代理或 TUN，再回到 Codex。写完代码，还得记得把代理关掉。
@@ -25,7 +31,7 @@
 3. **用完自动关闭。** 正常完全退出官方应用后，启动器只停止自己启动的 Xray。Windows 上如果应用还在托盘里，代理会继续运行。
 
 ```text
-官方 Codex 及继承代理设置的子进程 → 本机独立 Xray → 自己的节点 → OpenAI
+官方 Codex 和受支持的运行时进程 → 本机独立 Xray → 自己的节点 → OpenAI
 单独打开的浏览器、微信、游戏       → 原有网络设置（原来直连就继续直连）
 ```
 
@@ -33,9 +39,9 @@
 
 **Skill 负责安装，启动器负责日常联网。** 你可以让 Codex 检查本机环境、安装并自检，也可以手动安装。以后每次使用都从新快捷方式打开。直接点原版应用图标会跳过启动器。
 
-## 下载 v0.3.1
+## 下载 v0.3.2
 
-[**下载 Skill 安装包**](https://github.com/746364863cjb-create/codex-local-launcher/releases/download/v0.3.1/CodexLocalLauncher-v0.3.1-skill.zip) · [Windows x64](https://github.com/746364863cjb-create/codex-local-launcher/releases/download/v0.3.1/CodexLocalLauncher-v0.3.1-win-x64.zip) · [macOS 通用版](https://github.com/746364863cjb-create/codex-local-launcher/releases/download/v0.3.1/CodexLocalLauncher-v0.3.1-macOS-universal.zip) · [SHA-256 校验值](https://github.com/746364863cjb-create/codex-local-launcher/releases/download/v0.3.1/SHA256SUMS.txt)
+[**下载 Skill 安装包**](https://github.com/746364863cjb-create/codex-local-launcher/releases/download/v0.3.2/CodexLocalLauncher-v0.3.2-skill.zip) · [Windows x64](https://github.com/746364863cjb-create/codex-local-launcher/releases/download/v0.3.2/CodexLocalLauncher-v0.3.2-win-x64.zip) · [macOS 通用版](https://github.com/746364863cjb-create/codex-local-launcher/releases/download/v0.3.2/CodexLocalLauncher-v0.3.2-macOS-universal.zip) · [SHA-256 校验值](https://github.com/746364863cjb-create/codex-local-launcher/releases/download/v0.3.2/SHA256SUMS.txt)
 
 推荐下载完整的 **Skill 安装包**。GitHub 自动生成的 Source code 只含源码和安装说明模板，不含编译好的应用。Windows 程序未签名，macOS 版本尚未公证或通过实机验证。
 
@@ -80,7 +86,7 @@
 | 找不到配置或内核 | 核对上述文件。仅支持这个目录结构，部分安装版、sing-box、链式和负载均衡配置不适用。 |
 | 想换节点 | 完全退出应用，在 v2rayN 切换并连接，再退出 v2rayN，重开启动器。启动器不会自行更新订阅。 |
 | 选错目录 | 在启动器目录的 PowerShell 中运行 `.\CodexLocalLauncher.exe --setup`，重选后将启动应用。 |
-| 想单独测试 | 运行 `.\CodexLocalLauncher.exe --test`。系统 curl.exe 会通过临时端口向 https://chatgpt.com/ 发一次无登录 HEAD 请求。仅 2xx 或 3xx 通过，不能据此确认登录、对话或 WebSocket 可用。 |
+| 想单独测试 | 运行 `.\CodexLocalLauncher.exe --test`。启动器自身会通过临时端口向 https://chatgpt.com/ 发一次无登录 HEAD 请求。仅 2xx 或 3xx 通过，不能据此确认登录、对话或 WebSocket 可用。 |
 | 连接超时 | 检查节点、TUN 和其他 VPN 是否互相影响。若仅在开启 TUN 后超时，可试用上面的兼容模式。 |
 | 如何卸载 | 完全退出应用，删除启动器目录、自建快捷方式和 `%LOCALAPPDATA%\CodexLocalLauncher\folder.txt`。 |
 
@@ -127,7 +133,7 @@ L="$HOME/Applications/Codex Local Launcher.app/Contents/MacOS/launcher"
 
 - 使用 Xray 时只读取配置中标签为 `proxy` 的单个出站，协议名允许 vless、vmess、trojan、shadowsocks。具体可用性取决于本地内核和节点。自定义 DNS、分流、其他出站和 TUN 配置不会一并加载。
 - 节点参数通过标准输入交给本机 Xray。Windows 版只记住 v2rayN 目录，启动器不写出节点副本，不收集遥测。分享时请勿附带真实配置、订阅链接或个人日志。
-- 通过应用启动参数和子进程环境变量指定 HTTP 代理。Codex 启动的终端、Git 等也可能继承设置。应用可忽略代理，其他本机进程也可主动连接该无认证回环端口。没有防火墙级的进程隔离或断网保护。
+- 启动器通过启动参数和环境变量指定代理。其他本机进程可以连接回环端口，但独立 Xray 会按上述规则决定是否转发。路径匹配不验证程序签名，也不等同于系统防火墙。应用可忽略代理，不能保证断网保护。
 - 正常退出官方应用后，启动器会停止自己创建的 Xray。强制结束启动器可能留下进程。不要误关其他应用的 Xray。
 - 如果系统原先启用了 VPN、TUN 或代理，其他程序仍受原设置影响。请遵守适用的网络规则和服务条款。
 
@@ -137,7 +143,7 @@ L="$HOME/Applications/Codex Local Launcher.app/Contents/MacOS/launcher"
 
 在源码目录运行 `.\build.cmd` 生成 x64 窗口程序，运行 `.\test.cmd` 执行离线配置、网卡选择及绑定冲突测试。使用系统 .NET Framework C# 编译器，无 NuGet 依赖。静默自检可用 `--test "v2rayN 所在目录"`，不写入目录偏好。退出码 0 表示通过，1 表示失败，2 表示实例冲突，3 表示取消，4 表示目录无效。
 
-此预览版的两种启动模式已在一台 Windows x64 电脑上通过 HTTPS 自检（TUN 关闭）。同机自用版已实测后开 TUN 时 Dot 正常，公开版的通用网卡选择仍需更多实机验证。尚未覆盖其他电脑的首次启动、登录及完整退出流程。发布的 EXE 未签名，可审核源码后自行编译。
+此预览版的两种启动模式已在一台 Windows x64 电脑上通过 HTTPS 自检（TUN 关闭）。自检只测试启动器自身。新版真实应用进程匹配和 TUN 切换仍需实机验证。尚未覆盖其他电脑的首次启动、登录及完整退出流程。发布的 EXE 未签名，可审核源码后自行编译。
 
 ### macOS 与打包
 

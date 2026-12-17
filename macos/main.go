@@ -65,7 +65,11 @@ func config(raw []byte, port int) ([]byte, error) {
 				return json.Marshal(map[string]any{
 					"log":       map[string]string{"loglevel": "none"},
 					"inbounds":  []any{map[string]any{"listen": "127.0.0.1", "port": port, "protocol": "http", "settings": map[string]any{}}},
-					"outbounds": []any{node},
+					"outbounds": []any{map[string]string{"tag": "deny", "protocol": "blackhole"}, node},
+					"routing": map[string]any{"rules": []any{
+						map[string]string{"type": "field", "network": "tcp", "port": "443", "outboundTag": "proxy"},
+						map[string]string{"type": "field", "network": "tcp,udp", "outboundTag": "deny"},
+					}},
 				})
 			}
 			break

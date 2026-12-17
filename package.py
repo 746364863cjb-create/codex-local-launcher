@@ -7,8 +7,8 @@ from pathlib import Path
 root = Path(__file__).resolve().parent
 os.chdir(root)
 name = "install-codex-local-launcher"
-base = "CodexLocalLauncher-v0.3.1-"
-out = root / "dist" / "v0.3.1"
+base = "CodexLocalLauncher-v0.3.2-"
+out = root / "dist" / "v0.3.2"
 out.mkdir(parents=True,exist_ok=True)
 app = "Codex Local Launcher.app/Contents/"
 exe = "windows/CodexLocalLauncher.exe"
@@ -49,11 +49,11 @@ def archive(kind,files,prefix=""):
 with tempfile.TemporaryDirectory() as temp:
     fat=universal(Path(sys.argv[1]).resolve() if len(sys.argv)>1 else Path(temp))
 info=plistlib.dumps(dict(CFBundleExecutable="launcher",CFBundleIdentifier="community.codex-local-launcher",
-    CFBundleName="Codex Local Launcher",CFBundlePackageType="APPL",CFBundleVersion="4",
-    CFBundleShortVersionString="0.3.1",LSUIElement=True,NSHighResolutionCapable=True))
+    CFBundleName="Codex Local Launcher",CFBundlePackageType="APPL",CFBundleVersion="5",
+    CFBundleShortVersionString="0.3.2",LSUIElement=True,NSHighResolutionCapable=True))
 mac={app+"Info.plist":info,app+"MacOS/launcher":fat}
 windows=Path("bin/CodexLocalLauncher.exe").read_bytes()
-common=read(["README.md","LICENSE"])
+common=read(["README.md","LICENSE","SECURITY.md"])
 license_go=Path("macos/GO-LICENSE").read_bytes()
 assets={"macos/"+k:v for k,v in mac.items()}
 assets[exe]=windows
@@ -61,9 +61,10 @@ assets["SHA256SUMS.txt"]=("".join(digest(v)+"  "+k+"\n" for k,v in assets.items(
 meta=read([name+"/SKILL.md",name+"/agents/openai.yaml"])
 skill={k[len(name)+1:]:v for k,v in meta.items()}
 skill.update({"assets/"+k:v for k,v in assets.items()})
+skill["assets/SECURITY.md"]=common["SECURITY.md"]
 skill["assets/LICENSE"]=common["LICENSE"]
 skill["assets/GO-LICENSE"]=license_go
-src=read(["Launcher.cs","Tests.cs","build.cmd","test.cmd",".gitignore","package.py",
+src=read(["Launcher.cs","Tests.cs","build.cmd","test.cmd",".gitignore","package.py",".github/workflows/build.yml",
           "macos/main.go","macos/main_test.go","macos/modes.go","macos/modes_test.go","macos/go.mod","macos/GO-LICENSE"])
 sums=[archive("skill",skill,name+"/"),archive("macOS-universal",{**common,**mac,"GO-LICENSE":license_go}),
       archive("win-x64",{**common,"CodexLocalLauncher.exe":windows}),
