@@ -17,6 +17,13 @@ description: 用户明确要求在 Windows x64 或 macOS 安装、检查或卸�
 - 将 assets/windows/CodexLocalLauncher.exe 复制到 %LOCALAPPDATA%/Programs/CodexLocalLauncher/。复核哈希。用 Start-Process -Wait -PassThru 运行目标程序，参数为 --test 和加双引号的 v2rayN 目录。仅在用户要求测试或安装并验证时执行联网测试。此操作会经临时 Xray 向 https://chatgpt.com/ 发送无登录请求。退出码 0 为通过，1 为自检失败，2 为实例冲突，4 为目录无效。
 - 将已确认的 v2rayN 目录绝对路径以 UTF-8 纯文本保存到 %LOCALAPPDATA%/CodexLocalLauncher/folder.txt，若原值不同先询问。用 WScript.Shell 在用户真实 Desktop 目录创建 Codex Local Launcher.lnk，目标为安装后的 EXE，不带参数。复读确认。不要覆盖其他快捷方式。
 
+### Windows 可选 TUN 兼容模式（v0.3.1）
+
+- 仅在用户明确选择兼容模式时启用。若用户说明开启 v2rayN TUN 后 Dot 断连，可说明此模式让独立 Xray 提前绑定物理网卡，可能绕开已有 VPN 路由。需要使用 VPN 路由时保持普通模式。不要替用户切换 TUN。
+- 有升级授权时先核对现有启动器路径和哈希。若正在使用或需要保留旧版，可将新程序放到上述安装目录的 v0.3.1 子目录，不关闭当前会话。复核哈希。已有快捷方式指向旧版时说明区别。
+- 保留普通入口。兼容模式另建 Codex Local Launcher (TUN).lnk，TargetPath 为新版 EXE，Arguments 为 `--tun-compatible`。复读验证，遇同名不同目标先确认。若要求联网自检，参数用 `--test "v2rayN 所在目录" --tun-compatible`，记录测试时 TUN 是否启用。不要将普通模式结果当作兼容模式结果。
+- 若无有效物理 IPv4 默认网关或节点已有不同网卡绑定，报告无法启用，不自行修改路由或节点。提示完全退出官方应用后从兼容入口重新打开，再验证 Dot。更换物理网络后需要重启。
+
 ## macOS
 
 确认 /Applications 或 ~/Applications 中有 Codex.app 或 ChatGPT.app，包含 Contents/Resources/codex 和 Info.plist 指定的主程序。按用户需求选择以下一种方式。不要因为没有 v2rayN 就判定 Mac 无法安装。

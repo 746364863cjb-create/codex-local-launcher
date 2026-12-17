@@ -29,13 +29,13 @@
 单独打开的浏览器、微信、游戏       → 原有网络设置（原来直连就继续直连）
 ```
 
-**临时想让浏览器也走代理？** 可以照常打开 v2rayN。启动器不会跟着切换已加载的节点，也不会在退出时关闭你手动打开的 v2rayN。系统代理可能影响其他应用，TUN 或 VPN 还可能改变独立 Xray 的网络路径。v0.3.0 不会自动绕过它们。
+**临时想让浏览器也走代理？** 可以照常打开 v2rayN。启动器不会跟着切换已加载的节点，也不会在退出时关闭你手动打开的 v2rayN。系统代理可能影响其他应用，TUN 或 VPN 还可能改变独立 Xray 的网络路径。在 Windows 上，如果先开 Codex、再开 v2rayN 的 TUN 导致 Dot 超时，可以使用下方的 [TUN 兼容模式](#windows-tun-兼容模式)。
 
 **Skill 负责安装，启动器负责日常联网。** 你可以让 Codex 检查本机环境、安装并自检，也可以手动安装。以后每次使用都从新快捷方式打开。直接点原版应用图标会跳过启动器。
 
-## 下载 v0.3.0
+## 下载 v0.3.1
 
-[**下载 Skill 安装包**](https://github.com/746364863cjb-create/codex-local-launcher/releases/download/v0.3.0/CodexLocalLauncher-v0.3.0-skill.zip) · [Windows x64](https://github.com/746364863cjb-create/codex-local-launcher/releases/download/v0.3.0/CodexLocalLauncher-v0.3.0-win-x64.zip) · [macOS 通用版](https://github.com/746364863cjb-create/codex-local-launcher/releases/download/v0.3.0/CodexLocalLauncher-v0.3.0-macOS-universal.zip) · [SHA-256 校验值](https://github.com/746364863cjb-create/codex-local-launcher/releases/download/v0.3.0/SHA256SUMS.txt)
+[**下载 Skill 安装包**](https://github.com/746364863cjb-create/codex-local-launcher/releases/download/v0.3.1/CodexLocalLauncher-v0.3.1-skill.zip) · [Windows x64](https://github.com/746364863cjb-create/codex-local-launcher/releases/download/v0.3.1/CodexLocalLauncher-v0.3.1-win-x64.zip) · [macOS 通用版](https://github.com/746364863cjb-create/codex-local-launcher/releases/download/v0.3.1/CodexLocalLauncher-v0.3.1-macOS-universal.zip) · [SHA-256 校验值](https://github.com/746364863cjb-create/codex-local-launcher/releases/download/v0.3.1/SHA256SUMS.txt)
 
 推荐下载完整的 **Skill 安装包**。GitHub 自动生成的 Source code 只含源码和安装说明模板，不含编译好的应用。Windows 程序未签名，macOS 版本尚未公证或通过实机验证。
 
@@ -57,6 +57,21 @@
 
 下载的是源码包？双击 `build.cmd`，使用 `bin` 里的程序。编译无需联网。
 
+### Windows TUN 兼容模式
+
+**适用于先打开 Codex，再开启 v2rayN TUN 后，ChatGPT 里的 Dot 连不上的情况。** 默认启动方式沿用系统路由。启用兼容模式后，启动器会在启动 Xray 之前就选定物理网卡，即使此时 TUN 还没打开。
+
+- 用 Skill 安装或升级时，可以告诉 Codex「请为我启用 Windows TUN 兼容模式，创建独立的兼容模式快捷方式并自检，保留普通入口。」
+- 手动设置时，完全退出官方应用，复制启动器快捷方式，在副本「属性 → 目标」的程序路径引号后加一个空格和 `--tun-compatible`，以后从这个副本启动。
+- 也可在启动器目录的 PowerShell 里运行下面的命令。第一条只自检，第二条打开应用。
+
+~~~powershell
+.\CodexLocalLauncher.exe --test --tun-compatible
+.\CodexLocalLauncher.exe --tun-compatible
+~~~
+
+**网络影响**：只有独立 Xray 到节点的出站连接会请求绑定物理网卡，可能绕开 VPN 的路由。需要遵循 VPN 路由时请使用普通入口。启动器不切换 TUN，也不修改系统路由。多个已连接的物理 IPv4 默认网关同时存在时，优先选路由跃点数与接口跃点数之和较低的网卡，平局选较小的接口索引。没有符合条件的网卡或已有不同绑定时会停止。切换 Wi-Fi 和网线后请重新启动。要恢复默认行为，完全退出后使用普通入口。
+
 ### Windows 常见问题
 
 | 现象 | 处理方式 |
@@ -65,8 +80,8 @@
 | 找不到配置或内核 | 核对上述文件。仅支持这个目录结构，部分安装版、sing-box、链式和负载均衡配置不适用。 |
 | 想换节点 | 完全退出应用，在 v2rayN 切换并连接，再退出 v2rayN，重开启动器。启动器不会自行更新订阅。 |
 | 选错目录 | 在启动器目录的 PowerShell 中运行 `.\CodexLocalLauncher.exe --setup`，重选后将启动应用。 |
-| 想单独测试 | 运行 `.\CodexLocalLauncher.exe --test`。系统 curl.exe 会通过临时端口向 https://chatgpt.com/ 发一次无登录请求。仅 2xx 或 3xx 通过，不能据此确认登录、对话或 WebSocket 可用。 |
-| 连接超时 | 检查节点、TUN 和其他 VPN 是否互相影响。此版本不自动绑定物理网卡。 |
+| 想单独测试 | 运行 `.\CodexLocalLauncher.exe --test`。系统 curl.exe 会通过临时端口向 https://chatgpt.com/ 发一次无登录 HEAD 请求。仅 2xx 或 3xx 通过，不能据此确认登录、对话或 WebSocket 可用。 |
+| 连接超时 | 检查节点、TUN 和其他 VPN 是否互相影响。若仅在开启 TUN 后超时，可试用上面的兼容模式。 |
 | 如何卸载 | 完全退出应用，删除启动器目录、自建快捷方式和 `%LOCALAPPDATA%\CodexLocalLauncher\folder.txt`。 |
 
 ## Mac 手动安装
@@ -120,9 +135,9 @@ L="$HOME/Applications/Codex Local Launcher.app/Contents/MacOS/launcher"
 
 ### Windows 开发
 
-在源码目录运行 `.\build.cmd` 生成 x64 窗口程序，运行 `.\test.cmd` 执行六项离线配置测试。使用系统 .NET Framework C# 编译器，无 NuGet 依赖。静默自检可用 `--test "v2rayN 所在目录"`，不写入目录偏好。退出码 0 表示通过，1 表示失败，2 表示实例冲突，3 表示取消，4 表示目录无效。
+在源码目录运行 `.\build.cmd` 生成 x64 窗口程序，运行 `.\test.cmd` 执行离线配置、网卡选择及绑定冲突测试。使用系统 .NET Framework C# 编译器，无 NuGet 依赖。静默自检可用 `--test "v2rayN 所在目录"`，不写入目录偏好。退出码 0 表示通过，1 表示失败，2 表示实例冲突，3 表示取消，4 表示目录无效。
 
-此预览版已在一台 Windows x64 电脑上完成编译、配置测试和独立 HTTPS 自检。尚未覆盖其他电脑的首次启动、登录及完整退出流程。发布的 EXE 未签名，可审核源码后自行编译。
+此预览版的两种启动模式已在一台 Windows x64 电脑上通过 HTTPS 自检（TUN 关闭）。同机自用版已实测后开 TUN 时 Dot 正常，公开版的通用网卡选择仍需更多实机验证。尚未覆盖其他电脑的首次启动、登录及完整退出流程。发布的 EXE 未签名，可审核源码后自行编译。
 
 ### macOS 与打包
 

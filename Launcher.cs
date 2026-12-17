@@ -10,7 +10,7 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Map = System.Collections.Generic.Dictionary<string, object>;
 
-[assembly: System.Reflection.AssemblyVersion("0.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("0.3.1.0")]
 [assembly: System.Reflection.AssemblyProduct("Codex Local Launcher")]
 
 internal static class Launcher
@@ -96,8 +96,56 @@ internal static class Launcher
         }
     }
 
+    // Only numeric data crosses PowerShell's console encoding boundary.
+    internal static int BestPhysicalRoute(string rows)
+    {
+        int best = -1;
+        long cost = long.MaxValue;
+        foreach (var row in rows.Split('\n')) {
+            var parts = row.Trim().Split(',');
+            int index, route, nic;
+            if (parts.Length != 3 || !Int32.TryParse(parts[0], out index) || index <= 0 ||
+                !Int32.TryParse(parts[1], out route) || route < 0 ||
+                !Int32.TryParse(parts[2], out nic) || nic < 0) continue;
+            long total = (long)route + nic;
+            if (total < cost || (total == cost && index < best)) {
+                best = index;
+                cost = total;
+            }
+        }
+        if (best < 0) throw new InvalidOperationException();
+        return best;
+    }
+
+    static string PhysicalAdapter()
+    {
+        stage = "无法确定可用的物理 IPv4 网卡，请检查默认网关或移除 --tun-compatible";
+        string shell = Path.Combine(SystemDir, @"WindowsPowerShell\v1.0\powershell.exe");
+        const string query =
+            "$ErrorActionPreference='Stop';" +
+            "$ids=@(Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | Select-Object -ExpandProperty ifIndex);" +
+            "$routes=Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -PolicyStore ActiveStore;" +
+            "foreach($r in $routes){if($r.InterfaceIndex -in $ids -and $r.NextHop -ne '0.0.0.0'){" +
+            "$ip=Get-NetIPInterface -AddressFamily IPv4 -InterfaceIndex $r.InterfaceIndex;" +
+            "if($ip.ConnectionState -eq 'Connected'){ '{0},{1},{2}' -f $r.InterfaceIndex,$r.RouteMetric,$ip.InterfaceMetric }}}";
+        int index = BestPhysicalRoute(ReadOutput(Hidden(shell,
+            "-NoProfile -NonInteractive -Command \"" + query + "\"")));
+        foreach (var adapter in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()) {
+            if (adapter.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up ||
+                !adapter.Supports(System.Net.NetworkInformation.NetworkInterfaceComponent.IPv4)) continue;
+            if (adapter.GetIPProperties().GetIPv4Properties().Index == index) return adapter.Name;
+        }
+        throw new InvalidOperationException();
+    }
+
+    static Map Child(Map parent, string key)
+    {
+        if (!parent.ContainsKey(key) || parent[key] == null) parent[key] = new Map();
+        return (Map)parent[key];
+    }
+
     // Only pass the selected outbound. Never copy the user's TUN, listeners or logs.
-    internal static string Config(string source, int port)
+    internal static string Config(string source, int port, string adapter = null)
     {
         var json = new JavaScriptSerializer();
         var config = json.Deserialize<Map>(source);
@@ -106,6 +154,14 @@ internal static class Launcher
             string protocol = (string)node["protocol"];
             if (Array.IndexOf(new[] { "vless", "vmess", "trojan", "shadowsocks" }, protocol) < 0)
                 break;
+            if (adapter != null) {
+                var options = Child(Child(node, "streamSettings"), "sockopt");
+                object old;
+                if (options.TryGetValue("interface", out old) && !String.IsNullOrEmpty((string)old)
+                    && !String.Equals((string)old, adapter, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Existing interface binding");
+                options["interface"] = adapter;
+            }
             return json.Serialize(new {
                 log = new { loglevel = "none" },
                 inbounds = new[] { new { listen = "127.0.0.1", port, protocol = "http", settings = new {} } },
@@ -124,10 +180,10 @@ internal static class Launcher
         } finally { socket.Stop(); }
     }
 
-    static void StartCore(Process core, string root, int port)
+    static void StartCore(Process core, string root, int port, string adapter)
     {
         stage = "无法读取 proxy 节点，请在 v2rayN 选择单个受支持的 Xray 节点";
-        string config = Config(File.ReadAllText(Path.Combine(root, @"binConfigs\config.json")), port);
+        string config = Config(File.ReadAllText(Path.Combine(root, @"binConfigs\config.json")), port, adapter);
         stage = "独立 Xray 启动失败，请检查内核版本和节点配置";
         var start = Hidden(Path.Combine(root, @"bin\xray\xray.exe"), "run -format json -c stdin:");
         start.RedirectStandardInput = start.RedirectStandardOutput = start.RedirectStandardError = true;
@@ -160,7 +216,7 @@ internal static class Launcher
     {
         stage = "HTTPS 自检失败，请检查网络、节点及系统 curl.exe";
         var probe = Hidden(Path.Combine(SystemDir, "curl.exe"),
-            "-q -s --max-time 15 -o NUL -w \"%{http_code} %{remote_ip}:%{remote_port}\" https://chatgpt.com/");
+            "-q -s --head --http1.1 --max-time 15 -o NUL -w \"%{http_code} %{remote_ip}:%{remote_port}\" https://chatgpt.com/");
         string result = ReadOutput(WithProxy(probe, url));
         if (!result.EndsWith(" 127.0.0.1:" + port) || !(result.StartsWith("2") || result.StartsWith("3")))
             throw new InvalidOperationException();
@@ -185,6 +241,8 @@ internal static class Launcher
     [STAThread]
     static int Main(string[] args)
     {
+        bool bind = Array.IndexOf(args, "--tun-compatible") >= 0;
+        args = Array.FindAll(args, value => value != "--tun-compatible");
         bool test = args.Length > 0 && args[0] == "--test";
         bool quiet = test && args.Length == 2;
         try {
@@ -203,11 +261,12 @@ internal static class Launcher
                 string root = quiet ? args[1] : SelectRoot(Array.IndexOf(args, "--setup") >= 0);
                 if (root == null) return 3;
                 if (!Valid(root)) return 4;
+                string adapter = bind ? PhysicalAdapter() : null;
                 int port = FreePort();
                 string url = "http://127.0.0.1:" + port;
                 using (var core = new Process()) {
                     try {
-                        StartCore(core, root, port);
+                        StartCore(core, root, port, adapter);
                         if (test) Probe(url, port);
                         else Launch(exe, url, core);
                     } finally {

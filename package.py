@@ -7,8 +7,8 @@ from pathlib import Path
 root = Path(__file__).resolve().parent
 os.chdir(root)
 name = "install-codex-local-launcher"
-base = "CodexLocalLauncher-v0.3.0-"
-out = root / "dist" / "v0.3.0"
+base = "CodexLocalLauncher-v0.3.1-"
+out = root / "dist" / "v0.3.1"
 out.mkdir(parents=True,exist_ok=True)
 app = "Codex Local Launcher.app/Contents/"
 exe = "windows/CodexLocalLauncher.exe"
@@ -49,8 +49,8 @@ def archive(kind,files,prefix=""):
 with tempfile.TemporaryDirectory() as temp:
     fat=universal(Path(sys.argv[1]).resolve() if len(sys.argv)>1 else Path(temp))
 info=plistlib.dumps(dict(CFBundleExecutable="launcher",CFBundleIdentifier="community.codex-local-launcher",
-    CFBundleName="Codex Local Launcher",CFBundlePackageType="APPL",CFBundleVersion="3",
-    CFBundleShortVersionString="0.3.0",LSUIElement=True,NSHighResolutionCapable=True))
+    CFBundleName="Codex Local Launcher",CFBundlePackageType="APPL",CFBundleVersion="4",
+    CFBundleShortVersionString="0.3.1",LSUIElement=True,NSHighResolutionCapable=True))
 mac={app+"Info.plist":info,app+"MacOS/launcher":fat}
 windows=Path("bin/CodexLocalLauncher.exe").read_bytes()
 common=read(["README.md","LICENSE"])
