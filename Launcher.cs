@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -76,6 +77,14 @@ internal static class Launcher
             && File.Exists(Path.Combine(root, "v2rayN.exe"))
             && File.Exists(Path.Combine(root, @"bin\xray\xray.exe"))
             && File.Exists(Path.Combine(root, @"binConfigs\config.json"));
+    }
+
+    static bool ValidLegacy(string root)
+    {
+        return !String.IsNullOrWhiteSpace(root) && Path.IsPathRooted(root)
+            && File.Exists(Path.Combine(root, "v2rayN.exe"))
+            && File.Exists(Path.Combine(root, "v2ray.exe"))
+            && File.Exists(Path.Combine(root, "config.json"));
     }
 
     static string SelectRoot(bool reset)
@@ -203,12 +212,34 @@ internal static class Launcher
         } finally { socket.Stop(); }
     }
 
-    static void StartCore(Process core, string root, int port, string adapter, string[] clients)
+    internal static string LegacyConfig(string source, int port)
     {
-        stage = "无法读取 proxy 节点，请在 v2rayN 选择单个受支持的 Xray 节点";
-        string config = Config(File.ReadAllText(Path.Combine(root, @"binConfigs\config.json")), port, adapter, clients);
-        stage = "独立 Xray 启动失败，请确认内核支持 process 进程路由，并检查节点配置";
-        var start = Hidden(Path.Combine(root, @"bin\xray\xray.exe"), "run -format json -c stdin:");
+        var json = new JavaScriptSerializer();
+        var config = json.Deserialize<Map>(source);
+        var candidates = new List<Map>();
+        foreach (Map node in (IEnumerable)config["outbounds"]) {
+            object tag;
+            if (node.TryGetValue("tag", out tag) && Equals(tag, "proxy")) candidates.Add(node);
+        }
+        if (candidates.Count != 1) throw new NotSupportedException();
+
+        var outbound = candidates[0];
+        var protocol = outbound["protocol"] as string;
+        if ((protocol != "vmess" && protocol != "shadowsocks") || outbound.ContainsKey("proxySettings"))
+            throw new NotSupportedException();
+        return json.Serialize(new {
+            log = new { loglevel = "none" },
+            inbounds = new[] { new { listen = "127.0.0.1", port, protocol = "http", settings = new {} } },
+            outbounds = new object[] { new { protocol = "blackhole", tag = "deny" }, outbound },
+            routing = new { rules = new object[] {
+                new { type = "field", network = "tcp", port = "443", outboundTag = "proxy" },
+                new { type = "field", network = "tcp,udp", outboundTag = "deny" }
+            } }
+        });
+    }
+
+    static void StartCore(Process core, ProcessStartInfo start, string config, int port)
+    {
         start.RedirectStandardInput = start.RedirectStandardOutput = start.RedirectStandardError = true;
         core.StartInfo = start;
         core.Start();
@@ -290,7 +321,7 @@ internal static class Launcher
     static void Launch(string exe, string url, Process core)
     {
         stage = core == null ? "无法通过本机代理启动应用，请从托盘完全退出应用后重试"
-            : "应用启动失败或独立 Xray 意外退出，请完全退出应用后重试";
+            : "应用启动失败或独立代理内核意外退出，请完全退出应用后重试";
         var app = WithProxy(Hidden(exe, "--proxy-server=" + url), url);
         app.CreateNoWindow = false;
         app.WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -313,13 +344,26 @@ internal static class Launcher
         bool test = args.Length > 0 && args[0] == "--test";
         int modeIndex = test ? 1 : 0;
         bool local = args.Length > modeIndex && args[modeIndex] == "--local-proxy";
-        bool quiet = test && (local || args.Length == 2);
+        bool legacy = args.Length > modeIndex && args[modeIndex] == "--legacy-v2ray";
+        bool quiet = test && (local || legacy || args.Length == 2);
         try {
             string localUrl = null;
             if (local) {
                 stage = "用法： [--test] --local-proxy http|socks5 端口。此模式不支持 --tun-compatible";
                 if (bind || args.Length != modeIndex + 3) throw new ArgumentException();
                 localUrl = LocalProxyUrl(args[modeIndex + 1], args[modeIndex + 2]);
+            }
+            string legacyRoot = null;
+            if (legacy) {
+                stage = "用法： [--test] --legacy-v2ray \"旧版 v2rayN 目录\"。此模式不支持 --tun-compatible";
+                if (bind || args.Length != modeIndex + 2) throw new ArgumentException();
+                legacyRoot = args[modeIndex + 1];
+                if (!ValidLegacy(legacyRoot)) {
+                    stage = "旧版 v2rayN 目录中需要 v2rayN.exe、v2ray.exe 和生成的 config.json";
+                    if (quiet) Console.Error.WriteLine(stage);
+                    else MessageBox.Show(stage, Title);
+                    return 4;
+                }
             }
             Application.EnableVisualStyles();
             bool owner;
@@ -328,7 +372,7 @@ internal static class Launcher
                     if (!quiet) MessageBox.Show("启动器已在运行，请检查托盘。", Title);
                     return 2;
                 }
-                string exe = local && test ? null : FindApp();
+                string exe = (local || legacy) && test ? null : FindApp();
                 if (!test && Running(exe)) {
                     MessageBox.Show("请先从托盘完全退出 ChatGPT / Codex，再打开启动器。", Title);
                     return 2;
@@ -338,17 +382,32 @@ internal static class Launcher
                     if (!test) Launch(exe, localUrl, null);
                     return 0;
                 }
-                string root = quiet ? args[1] : SelectRoot(Array.IndexOf(args, "--setup") >= 0);
+                string root = legacy ? legacyRoot : quiet ? args[1] : SelectRoot(Array.IndexOf(args, "--setup") >= 0);
                 if (root == null) return 3;
-                if (!Valid(root)) return 4;
-                string adapter = bind ? PhysicalAdapter() : null;
+                if (!legacy && !Valid(root)) return 4;
                 int port = FreePort();
                 string url = "http://127.0.0.1:" + port;
+                ProcessStartInfo start;
+                string config;
+                if (legacy) {
+                    stage = "无法读取旧版 v2rayN 的单个 VMess 或 Shadowsocks 节点";
+                    config = LegacyConfig(File.ReadAllText(Path.Combine(root, "config.json")), port);
+                    stage = "独立 V2Ray 启动失败，请检查旧版内核";
+                    start = Hidden(Path.Combine(root, "v2ray.exe"), "-config=stdin:");
+                } else {
+                    string adapter = bind ? PhysicalAdapter() : null;
+                    stage = "无法读取 proxy 节点，请在 v2rayN 选择单个受支持的 Xray 节点";
+                    config = Config(File.ReadAllText(Path.Combine(root, @"binConfigs\config.json")), port, adapter, AllowedClients(exe, test));
+                    stage = "独立 Xray 启动失败，请确认内核支持 process 进程路由，并检查节点配置";
+                    start = Hidden(Path.Combine(root, @"bin\xray\xray.exe"), "run -format json -c stdin:");
+                }
                 using (var core = new Process()) {
                     try {
-                        StartCore(core, root, port, adapter, AllowedClients(exe, test));
-                        if (test) Probe(url);
-                        else Launch(exe, url, core);
+                        StartCore(core, start, config, port);
+                        if (test) {
+                            if (legacy) ProbeLocal(url, true);
+                            else Probe(url);
+                        } else Launch(exe, url, core);
                     } finally {
                         try {
                             if (!core.HasExited) { core.Kill(); core.WaitForExit(3000); }
@@ -359,7 +418,7 @@ internal static class Launcher
                 return 0;
             }
         } catch (Exception ex) {
-            if (quiet && local) Console.Error.WriteLine(stage + " (" + ex.GetType().Name + ")");
+            if (quiet && (local || legacy)) Console.Error.WriteLine(stage + " (" + ex.GetType().Name + ")");
             if (!quiet) MessageBox.Show(stage + "\n" + ex.GetType().Name, Title);
             return 1;
         }

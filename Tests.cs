@@ -76,6 +76,25 @@ class Tests
             Launcher.AcceptLocalProbe("200 127.0.0.1:10809", endpoint, true) ||
             Launcher.AcceptLocalProbe("200 192.0.2.1:10808", endpoint, true))
             throw new Exception("Local proxy response validation");
-        Console.WriteLine("Offline configuration, TUN and local proxy tests passed.");
+        dynamic legacy = json.DeserializeObject(Launcher.LegacyConfig(
+            input.Replace("vless", "shadowsocks"), 3128));
+        if (legacy["inbounds"].Length != 1 || legacy["inbounds"][0]["listen"] != "127.0.0.1" ||
+            legacy["inbounds"][0]["protocol"] != "http" ||
+            legacy["outbounds"].Length != 2 || legacy["outbounds"][0]["protocol"] != "blackhole" ||
+            legacy["outbounds"][1]["protocol"] != "shadowsocks" ||
+            legacy["routing"]["rules"][0]["port"] != "443" ||
+            legacy["routing"]["rules"][1]["outboundTag"] != "deny" || legacy.ContainsKey("api"))
+            throw new Exception("Unexpected legacy configuration");
+        foreach (string invalid in new[] {
+            input,
+            input.Replace("vless", "vmess").Replace("\"settings\":{}", "\"proxySettings\":{\"tag\":\"other\"}"),
+            input.Replace("\"direct\"", "\"proxy\"").Replace("vless", "vmess")
+        }) {
+            stopped = false;
+            try { Launcher.LegacyConfig(invalid, 3128); }
+            catch (NotSupportedException) { stopped = true; }
+            if (!stopped) throw new Exception("Unsupported legacy outbound accepted");
+        }
+        Console.WriteLine("Offline configuration, TUN, local proxy and legacy V2Ray tests passed.");
     }
 }

@@ -5,6 +5,7 @@
 | 你的环境 | 选择哪种方式 | 完全退出 Codex 后 |
 | --- | --- | --- |
 | Windows 或 Mac，已有 v2rayN | 读取上次选择的单个 Xray 节点 | 关闭启动器创建的 Xray |
+| Windows，已有旧版 v2rayN 和 V2Ray 4.x（主分支构建） | [运行独立 V2Ray](#windows-旧版-v2rayn-独立模式) | 关闭启动器创建的 V2Ray |
 | Windows，已有本机 HTTP 或 SOCKS5 代理（需用当前源码构建） | [复用本机代理](#windows-复用本机代理) | 由现有代理客户端管理 |
 | Mac，Shadowrocket 已提供 HTTP 或 SOCKS5 端口 | [复用本机代理](#mac-手动安装)，不需要节点链接 | 保持小火箭原状 |
 | Mac，希望不开小火箭也能用 | 自备独立 Xray 和本机 Xray 配置 | 关闭启动器创建的 Xray |
@@ -84,6 +85,24 @@ $result.ExitCode
 
 启动前会通过指定的 `127.0.0.1` 端口检查 HTTPS，连接和 TLS 验证成功后的 4xx 响应仍允许尝试启动。启动器不读取节点配置、不下载内核、不更改系统代理或 TUN。此模式的代理访问范围由现有代理客户端决定，不能与独立 Xray 的 `--tun-compatible` 混用。
 
+### Windows 旧版 v2rayN 独立模式
+
+主分支构建支持自带 V2Ray 4.x 的旧版 v2rayN。目录应包含 `v2rayN.exe`、`v2ray.exe` 和选中节点后生成的 `config.json`。目前支持一个标记为 `proxy` 的 VMess 或 Shadowsocks 出站。用过链式节点或其他协议时，请先选择受支持的单节点。
+
+先用当前源码运行 `build.cmd`，再运行下面的 HTTPS 自检。将示例目录换成实际路径。
+
+~~~powershell
+$launcher = (Resolve-Path '.\bin\CodexLocalLauncher.exe').Path
+$result = Start-Process -FilePath $launcher -ArgumentList '--test --legacy-v2ray "E:\v2rayN-Core"' -Wait -PassThru
+$result.ExitCode
+~~~
+
+自检退出码 0 表示经该节点访问 `https://chatgpt.com/` 返回 2xx 或 3xx。4 表示目录文件缺失，1 表示配置、内核或 HTTPS 自检失败。
+
+完全退出官方应用，在启动器快捷方式的目标路径后加 `--legacy-v2ray "E:\v2rayN-Core"`。双击后会启动单独的 `v2ray.exe`，经该内核打开官方应用。完全退出应用后，启动器停止自己启动的内核。日常打开快捷方式时无需先启动 v2rayN。
+
+旧版模式在临时的 `127.0.0.1` 端口上只转发到 TCP 443。它不具备独立 Xray 模式的进程限制，其他本机进程也可能访问该回环端口。此模式不能与 `--tun-compatible` 一起使用。
+
 ### Windows TUN 兼容模式
 
 **适用于先打开 Codex，再开启 v2rayN TUN 后，ChatGPT 里的 Dot 连不上的情况。** 默认启动方式沿用系统路由。启用兼容模式后，启动器会在启动 Xray 之前就选定物理网卡，即使此时 TUN 还没打开。
@@ -153,7 +172,7 @@ L="$HOME/Applications/Codex Local Launcher.app/Contents/MacOS/launcher"
 ## 代理范围和隐私
 
 - 使用 Xray 时只读取配置中标签为 `proxy` 的单个出站，协议名允许 vless、vmess、trojan、shadowsocks。具体可用性取决于本地内核和节点。自定义 DNS、分流、其他出站和 TUN 配置不会一并加载。
-- 节点参数通过标准输入交给本机 Xray。Windows 版只记住 v2rayN 目录，启动器不写出节点副本，不收集遥测。分享时请勿附带真实配置、订阅链接或个人日志。
+- 独立模式通过标准输入把节点参数交给本机 Xray 或 V2Ray。启动器不写出节点副本，不收集遥测。分享时请勿附带真实配置、订阅链接或个人日志。
 - 启动器通过启动参数和环境变量指定代理。其他本机进程可以连接回环端口，但独立 Xray 会按上述规则决定是否转发。路径匹配不验证程序签名，也不等同于系统防火墙。应用可忽略代理，不能保证断网保护。
 - 正常退出官方应用后，启动器会停止自己创建的 Xray。强制结束启动器可能留下进程。不要误关其他应用的 Xray。
 - 如果系统原先启用了 VPN、TUN 或代理，其他程序仍受原设置影响。请遵守适用的网络规则和服务条款。

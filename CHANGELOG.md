@@ -1,5 +1,11 @@
 # 更新记录
 
+## 主分支更新 · Windows 旧版 V2Ray 独立模式
+
+- 新增 `--legacy-v2ray <目录>`。使用旧版 v2rayN 自带的 V2Ray 4.x 内核和已生成的节点配置，打开 Codex 前自动启动独立代理，正常退出后停止代理进程。
+- 支持单个 VMess 或 Shadowsocks 节点。旧版模式使用临时回环端口并只允许 TCP 443，未提供 Xray 模式的进程限制。
+- 已用 v2rayN 2.38 自带的 V2Ray 4.18.0 验证配置、启动代理并通过独立 TLS 检查访问 ChatGPT。桌面应用登录仍需实测。使用方式见 [Windows 旧版 v2rayN 独立模式](README.md#windows-旧版-v2rayn-独立模式)。
+
 ## 主分支更新 · Windows 本机代理兼容
 
 ### 新增
