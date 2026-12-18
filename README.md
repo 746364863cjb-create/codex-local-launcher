@@ -103,6 +103,16 @@ $result.ExitCode
 
 旧版模式在临时的 `127.0.0.1` 端口上只转发到 TCP 443。它不具备独立 Xray 模式的进程限制，其他本机进程也可能访问该回环端口。此模式不能与 `--tun-compatible` 一起使用。
 
+**点「允许」后弹出另一个 Codex 窗口时**，完全退出所有桌面实例，在启动器快捷方式中使用以下参数。将目录换成实际路径。
+
+~~~text
+--legacy-v2ray "E:\v2rayN-Core" --msix-activation-test
+~~~
+
+此选项通过 Windows 商店应用激活接口打开桌面应用。启动器向桌面应用传入代理参数，并在 Codex 主目录（默认 `%USERPROFILE%\.codex`）临时创建 `.env`，让后端也使用该代理。如果已有 `.env`，启动会停止。此时可移除 `--msix-activation-test` 恢复原启动方式。
+
+同一 Codex 主目录下新开的 CLI 也可能读取临时设置。正常退出时，启动器会清理内容未变的临时文件。如果启动器异常退出，请核对该文件的首行标记 `# Codex Local Launcher temporary proxy settings` 和内容，仅在确认它是启动器生成且未被修改的文件后清理。
+
 ### Windows TUN 兼容模式
 
 **适用于先打开 Codex，再开启 v2rayN TUN 后，ChatGPT 里的 Dot 连不上的情况。** 默认启动方式沿用系统路由。启用兼容模式后，启动器会在启动 Xray 之前就选定物理网卡，即使此时 TUN 还没打开。

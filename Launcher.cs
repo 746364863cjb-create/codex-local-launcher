@@ -20,6 +20,8 @@ using Map = System.Collections.Generic.Dictionary<string, object>;
 internal static class Launcher
 {
     const string Title = "Codex Local Launcher";
+    const string PackageFamily = "OpenAI.Codex_2p2nqsd0c76g0";
+    const string PackageAppId = PackageFamily + "!App";
     static readonly string Settings = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "CodexLocalLauncher", "folder.txt");
@@ -350,10 +352,11 @@ internal static class Launcher
             throw new InvalidOperationException();
     }
 
-    static void Launch(string exe, string url, Process core)
+    static void Launch(string exe, string url, Process core, bool activatePackage = false)
     {
         stage = "Windows 无法启动官方 ChatGPT / Codex 应用";
-        using (var p = StartOfficialApp(exe, url)) {
+        using (var proxyFile = activatePackage ? ProxyEnvironmentFile.Create(StandardCodexHome(), url) : null)
+        using (var p = activatePackage ? ActivateOfficialPackage(url) : StartOfficialApp(exe, url)) {
             if (core == null) return;
             stage = "启动器无法等待官方应用进程";
             while (!p.WaitForExit(1000))
@@ -365,14 +368,88 @@ internal static class Launcher
                 stage = "官方应用进程退出，退出码 " + p.ExitCode;
                 throw new InvalidOperationException();
             }
+            Thread.Sleep(1500);
+            stage = "启动器无法监视官方应用或独立代理进程";
+            while (Running(exe))
+                if (core.WaitForExit(1000)) {
+                    stage = "独立代理内核意外退出，退出码 " + core.ExitCode;
+                    throw new InvalidOperationException();
+                }
         }
-        Thread.Sleep(1500);
-        stage = "启动器无法监视官方应用或独立代理进程";
-        while (Running(exe))
-            if (core.WaitForExit(1000)) {
-                stage = "独立代理内核意外退出，退出码 " + core.ExitCode;
-                throw new InvalidOperationException();
+    }
+
+    static string StandardCodexHome()
+    {
+        string configured = Environment.GetEnvironmentVariable("CODEX_HOME", EnvironmentVariableTarget.User);
+        if (String.IsNullOrWhiteSpace(configured))
+            configured = Environment.GetEnvironmentVariable("CODEX_HOME", EnvironmentVariableTarget.Machine);
+        return String.IsNullOrWhiteSpace(configured)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex")
+            : Environment.ExpandEnvironmentVariables(configured);
+    }
+
+    // The Windows activation service does not use ProcessStartInfo's environment.
+    // Codex reads its own dotenv file when starting its backend.
+    internal sealed class ProxyEnvironmentFile : IDisposable
+    {
+        readonly string path;
+        readonly string content;
+
+        ProxyEnvironmentFile(string path, string content)
+        {
+            this.path = path;
+            this.content = content;
+        }
+
+        internal static ProxyEnvironmentFile Create(string codexHome, string url)
+        {
+            stage = "无法创建 Codex 临时代理设置。现有 .env 文件会保留";
+            string path = Path.Combine(codexHome, ".env");
+            string content = "# Codex Local Launcher temporary proxy settings\n" +
+                "HTTP_PROXY=" + url + "\nHTTPS_PROXY=" + url + "\nALL_PROXY=" + url +
+                "\nWSS_PROXY=" + url + "\nWS_PROXY=" + url +
+                "\nNO_PROXY=localhost,127.0.0.1,::1\n";
+            byte[] bytes = Encoding.UTF8.GetBytes(content);
+            bool created = false;
+            try {
+                using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read)) {
+                    created = true;
+                    file.Write(bytes, 0, bytes.Length);
+                }
+            } catch {
+                if (created) File.Delete(path);
+                throw;
             }
+            return new ProxyEnvironmentFile(path, content);
+        }
+
+        public void Dispose()
+        {
+            // Preserve any user edits made while the app was running.
+            if (File.Exists(path) && File.ReadAllText(path) == content) File.Delete(path);
+        }
+    }
+
+    [ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"),
+        InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ApplicationActivationManager
+    {
+        [PreserveSig]
+        int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string appId,
+            [MarshalAs(UnmanagedType.LPWStr)] string arguments, uint options, out uint processId);
+    }
+
+    static Process ActivateOfficialPackage(string url)
+    {
+        stage = "Windows 无法通过商店入口激活官方 ChatGPT / Codex 应用";
+        var clsid = new Guid("45ba127d-10a8-46ea-8ab7-56ea9078943c");
+        var manager = (ApplicationActivationManager)Activator.CreateInstance(Type.GetTypeFromCLSID(clsid));
+        try {
+            uint processId;
+            int result = manager.ActivateApplication(PackageAppId, "--proxy-server=" + url, 0, out processId);
+            if (result < 0) Marshal.ThrowExceptionForHR(result);
+            return Process.GetProcessById((int)processId);
+        } finally { Marshal.ReleaseComObject(manager); }
     }
 
     internal static ProcessStartInfo AppStartInfo(string exe, string url)
@@ -394,7 +471,7 @@ internal static class Launcher
             // Use this package's registered execution alias, not a PATH lookup or shell launch.
             string alias = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                @"Microsoft\WindowsApps\OpenAI.Codex_2p2nqsd0c76g0\chatgpt-desktop.exe");
+                "Microsoft", "WindowsApps", PackageFamily, "chatgpt-desktop.exe");
             if (!File.Exists(alias) || (File.GetAttributes(alias) & FileAttributes.ReparsePoint) == 0)
                 throw;
             stage = "Windows 无法通过官方应用执行别名启动 ChatGPT / Codex";
@@ -414,13 +491,18 @@ internal static class Launcher
     static int Main(string[] args)
     {
         bool bind = Array.IndexOf(args, "--tun-compatible") >= 0;
-        args = Array.FindAll(args, value => value != "--tun-compatible");
+        bool activatePackage = Array.IndexOf(args, "--msix-activation-test") >= 0;
+        args = Array.FindAll(args, value => value != "--tun-compatible" && value != "--msix-activation-test");
         bool test = args.Length > 0 && args[0] == "--test";
         int modeIndex = test ? 1 : 0;
         bool local = args.Length > modeIndex && args[modeIndex] == "--local-proxy";
         bool legacy = args.Length > modeIndex && args[modeIndex] == "--legacy-v2ray";
         bool quiet = test && (local || legacy || args.Length == 2);
         try {
+            if (activatePackage && (!legacy || test)) {
+                stage = "--msix-activation-test 只用于启动旧版 V2Ray 独立模式";
+                throw new ArgumentException();
+            }
             string localUrl = null;
             if (local) {
                 stage = "用法： [--test] --local-proxy http|socks5 端口。此模式不支持 --tun-compatible";
@@ -481,7 +563,7 @@ internal static class Launcher
                         if (test) {
                             if (legacy) ProbeLocal(url, true);
                             else Probe(url);
-                        } else Launch(exe, url, core);
+                        } else Launch(exe, url, core, activatePackage);
                     } finally {
                         try {
                             if (!core.HasExited) { core.Kill(); core.WaitForExit(3000); }

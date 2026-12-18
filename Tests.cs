@@ -110,6 +110,27 @@ class Tests
             Launcher.Running(System.IO.Path.Combine(System.IO.Path.GetTempPath(),
                 System.IO.Path.GetFileName(runningExe))))
             throw new Exception("Running process identity");
+        string testHome = System.IO.Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(testHome);
+        string testEnv = System.IO.Path.Combine(testHome, ".env");
+        try {
+            using (Launcher.ProxyEnvironmentFile.Create(testHome, proxyUrl)) {
+                if (!System.IO.File.ReadAllText(testEnv).Contains("HTTPS_PROXY=" + proxyUrl))
+                    throw new Exception("Missing temporary Codex proxy");
+                stopped = false;
+                try { Launcher.ProxyEnvironmentFile.Create(testHome, proxyUrl); }
+                catch (System.IO.IOException) { stopped = true; }
+                if (!stopped) throw new Exception("Existing Codex environment was replaced");
+            }
+            if (System.IO.File.Exists(testEnv)) throw new Exception("Temporary Codex proxy was not removed");
+            using (Launcher.ProxyEnvironmentFile.Create(testHome, proxyUrl))
+                System.IO.File.AppendAllText(testEnv, "# user edit\n");
+            if (!System.IO.File.ReadAllText(testEnv).EndsWith("# user edit\n"))
+                throw new Exception("User edits to Codex environment were removed");
+        } finally {
+            System.IO.File.Delete(testEnv);
+            System.IO.Directory.Delete(testHome);
+        }
         Console.WriteLine("Offline configuration, TUN, local proxy and legacy V2Ray tests passed.");
     }
 }
