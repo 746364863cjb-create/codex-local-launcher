@@ -95,6 +95,16 @@ class Tests
             catch (NotSupportedException) { stopped = true; }
             if (!stopped) throw new Exception("Unsupported legacy outbound accepted");
         }
+        string details = Launcher.ErrorDetails(new System.ComponentModel.Win32Exception(5, "private detail"));
+        if (!details.Contains("5") || details.Contains("private detail") ||
+            Launcher.ErrorDetails(new InvalidOperationException()) != "InvalidOperationException")
+            throw new Exception("Windows error reporting");
+        const string proxyUrl = "http://127.0.0.1:3128";
+        var app = Launcher.AppStartInfo(@"C:\WindowsApps\chatgpt-desktop.exe", proxyUrl);
+        if (app.UseShellExecute || app.Arguments != "--proxy-server=" + proxyUrl ||
+            app.EnvironmentVariables["HTTPS_PROXY"] != proxyUrl ||
+            app.EnvironmentVariables["NO_PROXY"] != "localhost,127.0.0.1,::1")
+            throw new Exception("Desktop proxy settings");
         Console.WriteLine("Offline configuration, TUN, local proxy and legacy V2Ray tests passed.");
     }
 }

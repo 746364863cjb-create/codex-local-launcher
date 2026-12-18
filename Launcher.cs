@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -320,20 +321,62 @@ internal static class Launcher
 
     static void Launch(string exe, string url, Process core)
     {
-        stage = core == null ? "无法通过本机代理启动应用，请从托盘完全退出应用后重试"
-            : "应用启动失败或独立代理内核意外退出，请完全退出应用后重试";
-        var app = WithProxy(Hidden(exe, "--proxy-server=" + url), url);
-        app.CreateNoWindow = false;
-        app.WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        using (var p = Process.Start(app)) {
+        stage = "Windows 无法启动官方 ChatGPT / Codex 应用";
+        using (var p = StartOfficialApp(exe, url)) {
             if (core == null) return;
+            stage = "启动器无法等待官方应用进程";
             while (!p.WaitForExit(1000))
-                if (core.HasExited) throw new InvalidOperationException();
-            if (p.ExitCode != 0) throw new InvalidOperationException();
+                if (core.HasExited) {
+                    stage = "独立代理内核意外退出，退出码 " + core.ExitCode;
+                    throw new InvalidOperationException();
+                }
+            if (p.ExitCode != 0) {
+                stage = "官方应用进程退出，退出码 " + p.ExitCode;
+                throw new InvalidOperationException();
+            }
         }
         Thread.Sleep(1500);
+        stage = "启动器无法监视官方应用或独立代理进程";
         while (Running(exe))
-            if (core.WaitForExit(1000)) throw new InvalidOperationException();
+            if (core.WaitForExit(1000)) {
+                stage = "独立代理内核意外退出，退出码 " + core.ExitCode;
+                throw new InvalidOperationException();
+            }
+    }
+
+    internal static ProcessStartInfo AppStartInfo(string exe, string url)
+    {
+        var app = WithProxy(Hidden(exe, "--proxy-server=" + url), url);
+        app.CreateNoWindow = false;
+        string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (Directory.Exists(profile)) app.WorkingDirectory = profile;
+        return app;
+    }
+
+    static Process StartOfficialApp(string exe, string url)
+    {
+        try {
+            return Process.Start(AppStartInfo(exe, url));
+        } catch (Win32Exception error) {
+            if (error.NativeErrorCode != 5) throw;
+            // MSIX can deny direct CreateProcess on the installed executable.
+            // Use this package's registered execution alias, not a PATH lookup or shell launch.
+            string alias = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                @"Microsoft\WindowsApps\OpenAI.Codex_2p2nqsd0c76g0\chatgpt-desktop.exe");
+            if (!File.Exists(alias) || (File.GetAttributes(alias) & FileAttributes.ReparsePoint) == 0)
+                throw;
+            stage = "Windows 无法通过官方应用执行别名启动 ChatGPT / Codex";
+            return Process.Start(AppStartInfo(alias, url));
+        }
+    }
+
+    internal static string ErrorDetails(Exception error)
+    {
+        var native = error as Win32Exception;
+        if (native == null) return error.GetType().Name;
+        return "Windows 错误 " + native.NativeErrorCode + "：" +
+            new Win32Exception(native.NativeErrorCode).Message;
     }
 
     [STAThread]
@@ -418,8 +461,8 @@ internal static class Launcher
                 return 0;
             }
         } catch (Exception ex) {
-            if (quiet && (local || legacy)) Console.Error.WriteLine(stage + " (" + ex.GetType().Name + ")");
-            if (!quiet) MessageBox.Show(stage + "\n" + ex.GetType().Name, Title);
+            if (quiet && (local || legacy)) Console.Error.WriteLine(stage + " (" + ErrorDetails(ex) + ")");
+            if (!quiet) MessageBox.Show(stage + "\n" + ErrorDetails(ex), Title);
             return 1;
         }
     }
