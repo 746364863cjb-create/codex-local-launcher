@@ -14,6 +14,8 @@ description: 用户明确要求在 Windows x64 或 macOS 安装、检查或卸�
 
 ## Windows x64
 
+发布包 v0.3.2 走下面的独立 Xray 安装流程。若用户已有旧版 v2rayN 或其他客户端提供本机 HTTP CONNECT/SOCKS5 端口，并明确要求使用当前源码版，按仓库 README 的「Windows 复用本机代理」构建并使用 `--local-proxy`。只使用用户确认的协议和端口。此方式无需旧版客户端的配置文件或新内核。
+
 提醒用户本版使用 Xray 进程路由（测试过的版本为 26.6.1）。核对内核来自可信的 v2rayN 目录，不从 PATH 搜索替代程序。自检仅放行启动器自身，不能证明 ChatGPT、Dot 或继承代理变量的其他工具能正常访问。不要为了修复连接而自动放宽进程规则。
 
 - 用 Get-AppxPackage -Name OpenAI.Codex 确认 app 目录下有 ChatGPT.exe 或 Codex.exe。通过已有进程、开始菜单快捷方式、用户提供的路径定位可信的 v2rayN.exe。其同目录应有 bin/xray/xray.exe 和 binConfigs/config.json。未找到或存在多个候选时请用户指定安装目录，无需发配置文件。

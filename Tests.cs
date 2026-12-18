@@ -55,6 +55,27 @@ class Tests
             rules[0]["outboundTag"] != "proxy" || rules[1]["network"] != "tcp,udp" ||
             rules[1]["outboundTag"] != "deny" || access["outbounds"][0]["protocol"] != "blackhole")
             throw new Exception("Missing process restrictions");
-        Console.WriteLine("Offline configuration and TUN compatibility tests passed.");
+        if (Launcher.LocalProxyUrl("http", "10809") != "http://127.0.0.1:10809" ||
+            Launcher.LocalProxyUrl("socks5", "10808") != "socks5://127.0.0.1:10808")
+            throw new Exception("Unexpected local proxy URL");
+        foreach (string port in new[] { "", "0", "65536", "-1", " 10808", "10808 --insecure" }) {
+            stopped = false;
+            try { Launcher.LocalProxyUrl("http", port); }
+            catch (ArgumentException) { stopped = true; }
+            if (!stopped) throw new Exception("Invalid local proxy port accepted");
+        }
+        stopped = false;
+        try { Launcher.LocalProxyUrl("https", "10808"); }
+        catch (ArgumentException) { stopped = true; }
+        if (!stopped) throw new Exception("Unsupported local proxy protocol accepted");
+        const string endpoint = "127.0.0.1:10808";
+        if (!Launcher.AcceptLocalProbe("302 " + endpoint, endpoint, true) ||
+            !Launcher.AcceptLocalProbe("403 " + endpoint, endpoint, false) ||
+            Launcher.AcceptLocalProbe("403 " + endpoint, endpoint, true) ||
+            Launcher.AcceptLocalProbe("500 " + endpoint, endpoint, false) ||
+            Launcher.AcceptLocalProbe("200 127.0.0.1:10809", endpoint, true) ||
+            Launcher.AcceptLocalProbe("200 192.0.2.1:10808", endpoint, true))
+            throw new Exception("Local proxy response validation");
+        Console.WriteLine("Offline configuration, TUN and local proxy tests passed.");
     }
 }

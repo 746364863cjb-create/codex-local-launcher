@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -250,13 +251,51 @@ internal static class Launcher
         }
     }
 
+    internal static string LocalProxyUrl(string protocol, string portText)
+    {
+        int port;
+        if ((protocol != "http" && protocol != "socks5") ||
+            !Int32.TryParse(portText, NumberStyles.None, CultureInfo.InvariantCulture, out port) ||
+            port < 1 || port > 65535)
+            throw new ArgumentException("请指定 http 或 socks5，以及 1 到 65535 的本机代理端口");
+        return protocol + "://127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture);
+    }
+
+    internal static bool AcceptLocalProbe(string output, string endpoint, bool strict)
+    {
+        string[] fields = output.Trim().Split(' ');
+        int code;
+        return fields.Length == 2 && fields[1] == endpoint &&
+            Int32.TryParse(fields[0], NumberStyles.None, CultureInfo.InvariantCulture, out code) &&
+            code >= 200 && code < (strict ? 400 : 500);
+    }
+
+    static void ProbeLocal(string url, bool strict)
+    {
+        stage = "本机代理 HTTPS 检查失败，请核对客户端是否运行、代理协议及端口";
+        var endpoint = new Uri(url);
+        string curl = Path.Combine(SystemDir, "curl.exe");
+        if (!File.Exists(curl)) {
+            stage = "找不到 Windows 自带的 curl.exe，无法检查本机代理";
+            throw new FileNotFoundException();
+        }
+        string proxy = endpoint.Scheme == "socks5" ? "socks5h://" + endpoint.Authority : url;
+        string output = ReadOutput(Hidden(curl, "-q --silent --head --http1.1 --proxy " + proxy +
+            " --noproxy \"\" --max-time 15 --output NUL --write-out \"%{http_code} %{remote_ip}:%{remote_port}\"" +
+            " https://chatgpt.com/"));
+        if (!AcceptLocalProbe(output, endpoint.Authority, strict))
+            throw new InvalidOperationException();
+    }
+
     static void Launch(string exe, string url, Process core)
     {
-        stage = "应用启动失败或独立 Xray 意外退出，请完全退出应用后重试";
+        stage = core == null ? "无法通过本机代理启动应用，请从托盘完全退出应用后重试"
+            : "应用启动失败或独立 Xray 意外退出，请完全退出应用后重试";
         var app = WithProxy(Hidden(exe, "--proxy-server=" + url), url);
         app.CreateNoWindow = false;
         app.WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         using (var p = Process.Start(app)) {
+            if (core == null) return;
             while (!p.WaitForExit(1000))
                 if (core.HasExited) throw new InvalidOperationException();
             if (p.ExitCode != 0) throw new InvalidOperationException();
@@ -272,8 +311,16 @@ internal static class Launcher
         bool bind = Array.IndexOf(args, "--tun-compatible") >= 0;
         args = Array.FindAll(args, value => value != "--tun-compatible");
         bool test = args.Length > 0 && args[0] == "--test";
-        bool quiet = test && args.Length == 2;
+        int modeIndex = test ? 1 : 0;
+        bool local = args.Length > modeIndex && args[modeIndex] == "--local-proxy";
+        bool quiet = test && (local || args.Length == 2);
         try {
+            string localUrl = null;
+            if (local) {
+                stage = "用法： [--test] --local-proxy http|socks5 端口。此模式不支持 --tun-compatible";
+                if (bind || args.Length != modeIndex + 3) throw new ArgumentException();
+                localUrl = LocalProxyUrl(args[modeIndex + 1], args[modeIndex + 2]);
+            }
             Application.EnableVisualStyles();
             bool owner;
             using (var gate = new Mutex(true, @"Local\CodexLocalLauncher-" + (test ? "Test" : "App"), out owner)) {
@@ -281,10 +328,15 @@ internal static class Launcher
                     if (!quiet) MessageBox.Show("启动器已在运行，请检查托盘。", Title);
                     return 2;
                 }
-                string exe = FindApp();
+                string exe = local && test ? null : FindApp();
                 if (!test && Running(exe)) {
                     MessageBox.Show("请先从托盘完全退出 ChatGPT / Codex，再打开启动器。", Title);
                     return 2;
+                }
+                if (local) {
+                    ProbeLocal(localUrl, test);
+                    if (!test) Launch(exe, localUrl, null);
+                    return 0;
                 }
                 string root = quiet ? args[1] : SelectRoot(Array.IndexOf(args, "--setup") >= 0);
                 if (root == null) return 3;
@@ -307,6 +359,7 @@ internal static class Launcher
                 return 0;
             }
         } catch (Exception ex) {
+            if (quiet && local) Console.Error.WriteLine(stage + " (" + ex.GetType().Name + ")");
             if (!quiet) MessageBox.Show(stage + "\n" + ex.GetType().Name, Title);
             return 1;
         }

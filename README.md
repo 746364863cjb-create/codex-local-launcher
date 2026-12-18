@@ -5,6 +5,7 @@
 | 你的环境 | 选择哪种方式 | 完全退出 Codex 后 |
 | --- | --- | --- |
 | Windows 或 Mac，已有 v2rayN | 读取上次选择的单个 Xray 节点 | 关闭启动器创建的 Xray |
+| Windows，已有本机 HTTP 或 SOCKS5 代理（需用当前源码构建） | [复用本机代理](#windows-复用本机代理) | 由现有代理客户端管理 |
 | Mac，Shadowrocket 已提供 HTTP 或 SOCKS5 端口 | [复用本机代理](#mac-手动安装)，不需要节点链接 | 保持小火箭原状 |
 | Mac，希望不开小火箭也能用 | 自备独立 Xray 和本机 Xray 配置 | 关闭启动器创建的 Xray |
 
@@ -62,6 +63,24 @@
 5. 以后直接打开启动器。可右键给它创建桌面快捷方式，命名为 Codex。原版应用入口不会触发本工具。
 
 下载的是源码包？双击 `build.cmd`，使用 `bin` 里的程序。编译无需联网。
+
+### Windows 复用本机代理
+
+如果旧版 v2rayN 或其他客户端已经提供本机 HTTP CONNECT 或 SOCKS5 代理，可以复用该端口。此功能需要从当前源码运行 `build.cmd`，已发布的 v0.3.2 不支持。
+
+让代理客户端保持运行，从其设置中确认代理协议和监听端口。若同时提供 HTTP 和 SOCKS5，优先选 HTTP，便于兼容应用子进程。以下端口仅供示例。
+
+~~~powershell
+$launcher = (Resolve-Path '.\bin\CodexLocalLauncher.exe').Path
+$result = Start-Process -FilePath $launcher -ArgumentList '--test --local-proxy http 10809' -Wait -PassThru
+$result.ExitCode
+~~~
+
+自检退出码 0 表示经指定代理访问 `https://chatgpt.com/` 返回 2xx 或 3xx，1 表示检查失败，2 表示已有自检正在运行。自检使用 Windows 自带的 `curl.exe`，无需启动官方应用。
+
+完全退出官方应用后，在启动器快捷方式的目标路径后加 `--local-proxy http 10809`。只有 SOCKS5 时，把协议和端口换成实际值，例如 `--local-proxy socks5 10808`。SOCKS5 的实际登录及子进程联网需验证。
+
+启动前会通过指定的 `127.0.0.1` 端口检查 HTTPS，连接和 TLS 验证成功后的 4xx 响应仍允许尝试启动。启动器不读取节点配置、不下载内核、不更改系统代理或 TUN。此模式的代理访问范围由现有代理客户端决定，不能与独立 Xray 的 `--tun-compatible` 混用。
 
 ### Windows TUN 兼容模式
 
