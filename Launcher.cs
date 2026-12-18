@@ -7,6 +7,7 @@ using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
@@ -58,18 +59,48 @@ internal static class Launcher
         throw new FileNotFoundException();
     }
 
-    static bool Running(string exe)
+    const uint ProcessQueryLimitedInformation = 0x1000;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern IntPtr OpenProcess(uint access, bool inheritHandle, int processId);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder path, ref int length);
+
+    [DllImport("kernel32.dll")]
+    static extern bool CloseHandle(IntPtr handle);
+
+    internal static bool Running(string exe)
     {
-        foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe))) {
-            using (p) {
+        int session;
+        using (var current = Process.GetCurrentProcess()) session = current.SessionId;
+        var candidates = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe));
+        try {
+            foreach (var candidate in candidates) {
                 try {
-                    if (String.Equals(p.MainModule.FileName, exe, StringComparison.OrdinalIgnoreCase))
-                        return true;
-                } catch (InvalidOperationException) { }
-                  catch (System.ComponentModel.Win32Exception) { }
+                    if (candidate.SessionId != session || candidate.HasExited) continue;
+                } catch (InvalidOperationException) { continue; }
+                catch (Win32Exception error) {
+                    if (error.NativeErrorCode == 5) return true;
+                    throw;
+                }
+                IntPtr handle = OpenProcess(ProcessQueryLimitedInformation, false, candidate.Id);
+                if (handle == IntPtr.Zero) {
+                    if (Marshal.GetLastWin32Error() == 5) return true;
+                    continue;
+                }
+                try {
+                    var path = new StringBuilder(32768);
+                    int length = path.Capacity;
+                    if (QueryFullProcessImageName(handle, 0, path, ref length)) {
+                        if (String.Equals(path.ToString(), exe, StringComparison.OrdinalIgnoreCase)) return true;
+                    } else if (Marshal.GetLastWin32Error() == 5) return true;
+                } finally { CloseHandle(handle); }
             }
+            return false;
+        } finally {
+            foreach (var candidate in candidates) candidate.Dispose();
         }
-        return false;
     }
 
     static bool Valid(string root)

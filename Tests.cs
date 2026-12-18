@@ -105,6 +105,11 @@ class Tests
             app.EnvironmentVariables["HTTPS_PROXY"] != proxyUrl ||
             app.EnvironmentVariables["NO_PROXY"] != "localhost,127.0.0.1,::1")
             throw new Exception("Desktop proxy settings");
+        string runningExe = System.Windows.Forms.Application.ExecutablePath;
+        if (!Launcher.Running(runningExe) ||
+            Launcher.Running(System.IO.Path.Combine(System.IO.Path.GetTempPath(),
+                System.IO.Path.GetFileName(runningExe))))
+            throw new Exception("Running process identity");
         Console.WriteLine("Offline configuration, TUN, local proxy and legacy V2Ray tests passed.");
     }
 }
