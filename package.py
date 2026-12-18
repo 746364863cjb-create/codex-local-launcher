@@ -53,7 +53,7 @@ info=plistlib.dumps(dict(CFBundleExecutable="launcher",CFBundleIdentifier="commu
     CFBundleShortVersionString="0.3.2",LSUIElement=True,NSHighResolutionCapable=True))
 mac={app+"Info.plist":info,app+"MacOS/launcher":fat}
 windows=Path("bin/CodexLocalLauncher.exe").read_bytes()
-common=read(["README.md","LICENSE","SECURITY.md"])
+common=read(["README.md","CHANGELOG.md","LICENSE","SECURITY.md"])
 license_go=Path("macos/GO-LICENSE").read_bytes()
 assets={"macos/"+k:v for k,v in mac.items()}
 assets[exe]=windows
